@@ -68,10 +68,22 @@ const requireAdmin = (req, res, next) => {
   next();
 };
 
+const requireStaff = (req, res, next) => {
+  if (errorCheck(req, res)) {
+    return;
+  }
+  const role = String(req.user?.role || "").toLowerCase();
+  if (role !== "admin" && role !== "manager") {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  next();
+};
+
 module.exports = {
   verifyToken,
   errorCheck,
   requireAuth,
   requireAdmin,
+  requireStaff,
   WRITE_METHODS,
 };

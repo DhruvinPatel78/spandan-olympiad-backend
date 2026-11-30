@@ -1,0 +1,33 @@
+const mongoose = require("mongoose");
+
+const teamSchema = new mongoose.Schema(
+  {
+    teamName: { type: String, required: true, trim: true },
+    sponsor: { type: String, required: true, trim: true },
+    region: { type: String, required: true, trim: true },
+    council: { type: String, required: true, trim: true },
+    captain: { type: String, required: true, trim: true },
+    viceCaptain: { type: String, required: true, trim: true },
+    contactPersonName: { type: String, required: true, trim: true },
+    contactPersonNumber: { type: String, required: true, trim: true },
+    players: { type: [String], default: [] },
+    active: { type: Boolean, default: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  },
+  { timestamps: true },
+);
+
+teamSchema.index({ teamName: 1 });
+teamSchema.index({ region: 1, council: 1 });
+
+teamSchema.set("toJSON", {
+  virtuals: true,
+  transform(_doc, ret) {
+    ret.id = ret._id;
+    delete ret._id;
+    delete ret.__v;
+    return ret;
+  },
+});
+
+module.exports = mongoose.model("Team", teamSchema);

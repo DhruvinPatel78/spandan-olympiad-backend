@@ -21,6 +21,9 @@ const cors = require("cors");
 const userRouter = require("./routes/user");
 const olympiadRouter = require("./routes/olympiad");
 const registrationRouter = require("./routes/registration");
+const playerRouter = require("./routes/player");
+const teamRouter = require("./routes/team");
+const imageRouter = require("./routes/image");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -55,6 +58,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(logger);
 app.use(express.json({ limit: "2mb" }));
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.get("/health", (_req, res) => {
   res.status(200).json({
@@ -67,6 +71,9 @@ app.get("/health", (_req, res) => {
 app.use("/user", userRouter);
 app.use("/olympiad", olympiadRouter);
 app.use("/registration", registrationRouter);
+app.use("/player", playerRouter);
+app.use("/team", teamRouter);
+app.use("/image", imageRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);

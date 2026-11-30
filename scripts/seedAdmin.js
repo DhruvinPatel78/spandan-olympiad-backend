@@ -23,11 +23,20 @@ async function run() {
   const password = String(process.env.ADMIN_PASSWORD || "Admin@12345");
   const name = String(process.env.ADMIN_NAME || "Spandan Admin");
 
+  const nameParts = String(name).trim().split(/\s+/).filter(Boolean);
+  const firstName = nameParts[0] || "Spandan";
+  const lastName = nameParts.slice(1).join(" ") || "Admin";
+
   let admin = await User.findOne({ email });
   if (!admin) {
     admin = await User.create({
       name,
+      firstName,
+      lastName,
       email,
+      mobile: "",
+      phone: "",
+      city: "Ahmedabad",
       password: await bcrypt.hash(password, 10),
       role: "admin",
       active: true,
@@ -38,6 +47,9 @@ async function run() {
     admin.role = "admin";
     admin.active = true;
     admin.allowed = true;
+    if (!admin.firstName) admin.firstName = firstName;
+    if (!admin.lastName) admin.lastName = lastName;
+    if (!admin.city) admin.city = "Ahmedabad";
     await admin.save();
     console.log("Admin ensured:", email);
   }
