@@ -1,12 +1,35 @@
 const express = require("express");
 const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { resolveFileUrl } = require("../utils/r2");
 
 const router = express.Router();
 
 const isStaff = (role) => {
   const r = String(role || "").toLowerCase();
   return r === "admin" || r === "manager";
+};
+
+const normalizeFileRef = (value) => {
+  if (!value || typeof value !== "object") {
+    return { url: "", name: "", awsId: "" };
+  }
+  return {
+    url: String(value.url || "").trim(),
+    name: String(value.name || "").trim(),
+    awsId: String(value.awsId || "").trim(),
+  };
+};
+
+const withFreshFileUrls = (team) => {
+  const data = typeof team?.toJSON === "function" ? team.toJSON() : { ...team };
+  if (data.photo?.awsId) {
+    data.photo = {
+      ...data.photo,
+      url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
+    };
+  }
+  return data;
 };
 
 const normalizePlayers = (body = {}) => {
@@ -32,6 +55,7 @@ const pickTeamFields = (body = {}) => ({
   contactPersonName: String(body.contactPersonName || "").trim(),
   contactPersonNumber: String(body.contactPersonNumber || "").trim(),
   players: normalizePlayers(body),
+  photo: normalizeFileRef(body.photo),
 });
 
 const validateTeam = (fields) => {
@@ -88,7 +112,7 @@ router.get("/list", async (req, res) => {
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => row.toJSON()),
+      data: data.map((row) => withFreshFileUrls(row)),
     });
   } catch (error) {
     console.error("team list failed", error);
@@ -103,7 +127,7 @@ router.get("/get-all-list", async (req, res) => {
   }
   try {
     const data = await Team.find({ active: { $ne: false } }).sort({ teamName: 1 });
-    return res.status(200).json(data.map((row) => row.toJSON()));
+    return res.status(200).json(data.map((row) => withFreshFileUrls(row)));
   } catch (error) {
     console.error("team get-all-list failed", error);
     return res.status(500).json({ message: "Could not load teams." });
@@ -120,7 +144,7 @@ router.get("/getInfo/:id", async (req, res) => {
     if (!row) {
       return res.status(404).json({ message: "Team not found." });
     }
-    return res.status(200).json(row.toJSON());
+    return res.status(200).json(withFreshFileUrls(row));
   } catch (error) {
     console.error("team getInfo failed", error);
     return res.status(500).json({ message: "Could not load team." });
@@ -145,7 +169,7 @@ router.post("/add", async (req, res) => {
     });
     return res.status(201).json({
       message: "Team created.",
-      data: row.toJSON(),
+      data: withFreshFileUrls(row),
     });
   } catch (error) {
     console.error("team add failed", error);
@@ -168,6 +192,9 @@ router.patch("/update/:id", async (req, res) => {
       ...row.toObject(),
       ...req.body,
       players: req.body.players || req.body.playersText ? normalizePlayers(req.body) : row.players,
+      photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
+        ? req.body.photo
+        : row.photo,
     };
     const fields = pickTeamFields(merged);
     const invalid = validateTeam(fields);
@@ -182,7 +209,7 @@ router.patch("/update/:id", async (req, res) => {
     await row.save();
     return res.status(200).json({
       message: "Team updated.",
-      data: row.toJSON(),
+      data: withFreshFileUrls(row),
     });
   } catch (error) {
     console.error("team update failed", error);

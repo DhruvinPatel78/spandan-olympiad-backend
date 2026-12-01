@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
 
+const fileRefSchema = new mongoose.Schema(
+  {
+    url: { type: String, default: "" },
+    name: { type: String, default: "" },
+    awsId: { type: String, default: "" },
+  },
+  { _id: false },
+);
+
 const teamSchema = new mongoose.Schema(
   {
     teamName: { type: String, required: true, trim: true },
@@ -11,6 +20,7 @@ const teamSchema = new mongoose.Schema(
     contactPersonName: { type: String, required: true, trim: true },
     contactPersonNumber: { type: String, required: true, trim: true },
     players: { type: [String], default: [] },
+    photo: { type: fileRefSchema, default: () => ({}) },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
