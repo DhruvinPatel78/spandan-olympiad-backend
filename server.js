@@ -24,6 +24,7 @@ const registrationRouter = require("./routes/registration");
 const playerRouter = require("./routes/player");
 const teamRouter = require("./routes/team");
 const imageRouter = require("./routes/image");
+const dashboardRouter = require("./routes/dashboard");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -82,6 +83,7 @@ app.use("/registration", registrationRouter);
 app.use("/player", playerRouter);
 app.use("/team", teamRouter);
 app.use("/image", imageRouter);
+app.use("/dashboard", dashboardRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);
