@@ -1,6 +1,7 @@
 const express = require("express");
 const Sport = require("../models/sport");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
@@ -105,6 +106,13 @@ router.post("/add", async (req, res) => {
       ...fields,
       createdBy: req.user.id,
     });
+    await recordActivity({
+      req,
+      action: "create",
+      entityType: "sport",
+      entity: created,
+      next: created,
+    });
     return res.status(201).json({
       message: "Sport created.",
       data: created,
@@ -129,6 +137,7 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(404).json({ message: "Sport not found." });
     }
 
+    const previous = row.toObject();
     const merged = {
       sportName: Object.prototype.hasOwnProperty.call(req.body, "sportName")
         ? req.body.sportName
@@ -150,6 +159,14 @@ router.patch("/update/:id", async (req, res) => {
       row.active = req.body.active;
     }
     await row.save();
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "sport",
+      previous,
+      next: row,
+      entity: row,
+    });
     return res.status(200).json({
       message: "Sport updated.",
       data: row,
@@ -173,7 +190,9 @@ router.delete("/delete", async (req, res) => {
     if (!ids.length) {
       return res.status(400).json({ message: "ids array is required." });
     }
+    const rows = await Sport.find({ _id: { $in: ids } });
     const result = await Sport.deleteMany({ _id: { $in: ids } });
+    await recordActivityMany(req, "delete", "sport", rows);
     return res.status(200).json({
       message: "Sports deleted.",
       deletedCount: result.deletedCount,

@@ -2,6 +2,7 @@ const express = require("express");
 const Player = require("../models/player");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { resolveFileUrl } = require("../utils/r2");
+const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
@@ -186,6 +187,13 @@ router.post("/add", async (req, res) => {
       ...fields,
       createdBy: req.user.id,
     });
+    await recordActivity({
+      req,
+      action: "create",
+      entityType: "player",
+      entity: row,
+      next: row,
+    });
     return res.status(201).json({
       message: "Player created.",
       data: withFreshFileUrls(row),
@@ -210,7 +218,8 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(404).json({ message: "Player not found." });
     }
 
-    const fields = pickPlayerFields({ ...row.toObject(), ...req.body });
+    const previous = row.toObject();
+    const fields = pickPlayerFields({ ...previous, ...req.body });
     const invalid = validatePlayer(fields);
     if (invalid) {
       return res.status(400).json({ message: invalid });
@@ -226,6 +235,14 @@ router.patch("/update/:id", async (req, res) => {
       row.active = req.body.active;
     }
     await row.save();
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "player",
+      previous,
+      next: row,
+      entity: row,
+    });
     return res.status(200).json({
       message: "Player updated.",
       data: withFreshFileUrls(row),
@@ -249,7 +266,9 @@ router.delete("/delete", async (req, res) => {
     if (!ids.length) {
       return res.status(400).json({ message: "ids array is required." });
     }
+    const rows = await Player.find({ _id: { $in: ids } });
     const result = await Player.deleteMany({ _id: { $in: ids } });
+    await recordActivityMany(req, "delete", "player", rows);
     return res.status(200).json({
       message: "Players deleted.",
       deletedCount: result.deletedCount,

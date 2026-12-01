@@ -5,6 +5,7 @@ const Sport = require("../models/sport");
 const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { resolveFileUrl } = require("../utils/r2");
+const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
@@ -235,6 +236,13 @@ router.post("/add", async (req, res) => {
       createdBy: req.user.id,
     });
     const row = await populateEvent(Event.findById(created._id));
+    await recordActivity({
+      req,
+      action: "create",
+      entityType: "event",
+      entity: row,
+      next: row,
+    });
     return res.status(201).json({
       message: "Event created.",
       data: withFreshEvent(row),
@@ -256,8 +264,9 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(404).json({ message: "Event not found." });
     }
 
+    const previous = row.toObject();
     const merged = {
-      ...row.toObject(),
+      ...previous,
       ...req.body,
       winningTeam: Object.prototype.hasOwnProperty.call(req.body, "winningTeam")
         ? req.body.winningTeam
@@ -275,6 +284,14 @@ router.patch("/update/:id", async (req, res) => {
     }
     await row.save();
     const populated = await populateEvent(Event.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "event",
+      previous,
+      next: populated,
+      entity: populated,
+    });
     return res.status(200).json({
       message: "Event updated.",
       data: withFreshEvent(populated),
@@ -296,6 +313,7 @@ router.patch("/check-in/:id", async (req, res) => {
       return res.status(404).json({ message: "Event not found." });
     }
 
+    const previous = row.toObject();
     const admin = isAdmin(req.user.role);
     const hasTeam1 = Object.prototype.hasOwnProperty.call(
       req.body || {},
@@ -355,6 +373,14 @@ router.patch("/check-in/:id", async (req, res) => {
     await row.save();
 
     const populated = await populateEvent(Event.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "event",
+      previous,
+      next: populated,
+      entity: populated,
+    });
     return res.status(200).json({
       message: "Team check-in updated.",
       data: withFreshEvent(populated),
@@ -375,7 +401,9 @@ router.delete("/delete", async (req, res) => {
     if (!ids.length) {
       return res.status(400).json({ message: "ids array is required." });
     }
+    const rows = await Event.find({ _id: { $in: ids } });
     const result = await Event.deleteMany({ _id: { $in: ids } });
+    await recordActivityMany(req, "delete", "event", rows);
     return res.status(200).json({
       message: "Events deleted.",
       deletedCount: result.deletedCount,

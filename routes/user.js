@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const User = require("../models/user");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
@@ -260,6 +261,13 @@ router.post("/add", async (req, res) => {
     }
 
     const user = await User.create(doc);
+    await recordActivity({
+      req,
+      action: "create",
+      entityType: "user",
+      entity: user,
+      next: user,
+    });
 
     return res.status(201).json({
       message: "User created.",
@@ -282,6 +290,7 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(404).json({ message: "User not found." });
     }
 
+    const previous = user.toObject();
     if (req.body.firstName !== undefined) user.firstName = String(req.body.firstName).trim();
     if (req.body.lastName !== undefined) user.lastName = String(req.body.lastName).trim();
     if (req.body.city !== undefined) user.city = String(req.body.city).trim();
@@ -349,6 +358,14 @@ router.patch("/update/:id", async (req, res) => {
 
     user.name = buildName(user.firstName, user.lastName, user.name);
     await user.save();
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "user",
+      previous,
+      next: user,
+      entity: user,
+    });
     return res.status(200).json({
       message: "User updated.",
       data: user.toJSON(),
@@ -372,7 +389,9 @@ router.delete("/delete", async (req, res) => {
     if (ids.map(String).includes(String(req.user.id))) {
       return res.status(400).json({ message: "You cannot delete your own account." });
     }
+    const rows = await User.find({ _id: { $in: ids } });
     const result = await User.deleteMany({ _id: { $in: ids } });
+    await recordActivityMany(req, "delete", "user", rows);
     return res.status(200).json({
       message: "Users deleted.",
       deletedCount: result.deletedCount,
