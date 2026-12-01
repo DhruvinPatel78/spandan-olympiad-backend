@@ -23,6 +23,8 @@ const olympiadRouter = require("./routes/olympiad");
 const registrationRouter = require("./routes/registration");
 const playerRouter = require("./routes/player");
 const teamRouter = require("./routes/team");
+const sportRouter = require("./routes/sport");
+const eventRouter = require("./routes/event");
 const imageRouter = require("./routes/image");
 
 const app = express();
@@ -81,6 +83,8 @@ app.use("/olympiad", olympiadRouter);
 app.use("/registration", registrationRouter);
 app.use("/player", playerRouter);
 app.use("/team", teamRouter);
+app.use("/sport", sportRouter);
+app.use("/event", eventRouter);
 app.use("/image", imageRouter);
 
 app.use((err, _req, res, _next) => {
