@@ -23,6 +23,8 @@ const olympiadRouter = require("./routes/olympiad");
 const registrationRouter = require("./routes/registration");
 const playerRouter = require("./routes/player");
 const teamRouter = require("./routes/team");
+const sportRouter = require("./routes/sport");
+const eventRouter = require("./routes/event");
 const imageRouter = require("./routes/image");
 const dashboardRouter = require("./routes/dashboard");
 
@@ -70,11 +72,7 @@ app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.get("/health", (_req, res) => {
-  res.status(200).json({
-    ok: true,
-    service: "spandan-olympiad-backend",
-    env: appEnv || "local",
-  });
+  res.status(200).send("Hello..");
 });
 
 app.use("/user", userRouter);
@@ -82,6 +80,8 @@ app.use("/olympiad", olympiadRouter);
 app.use("/registration", registrationRouter);
 app.use("/player", playerRouter);
 app.use("/team", teamRouter);
+app.use("/sport", sportRouter);
+app.use("/event", eventRouter);
 app.use("/image", imageRouter);
 app.use("/dashboard", dashboardRouter);
 
