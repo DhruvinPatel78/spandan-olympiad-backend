@@ -3,8 +3,14 @@ const router = express.Router();
 const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
-const { r2, BUCKET, isR2Configured, publicUrlForKey } = require("../utils/r2");
-const { verifyToken, errorCheck, WRITE_METHODS } = require("../utils/auth");
+const {
+  r2,
+  BUCKET,
+  isR2Configured,
+  resolveFileUrl,
+  signedUrlForKey,
+} = require("../utils/r2");
+const { verifyToken, errorCheck, requireAuth } = require("../utils/auth");
 const { convertToModernFormat } = require("../utils/compressYuvaPhoto");
 
 const LOCAL_UPLOAD_DIR = path.join(__dirname, "..", "uploads");
@@ -15,12 +21,28 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024 },
 });
 
-router.use(verifyToken({ methods: WRITE_METHODS }));
+router.use(verifyToken());
 
 const isStaff = (role) => {
   const r = String(role || "").toLowerCase();
   return r === "admin" || r === "manager";
 };
+
+const ALLOWED_FOLDERS = [
+  "player_images",
+  "player_aadhaar",
+  // legacy folders (existing objects / older clients)
+  "spandan_images",
+  "spandan_docs",
+  "aadhar_docs",
+];
+
+const isValidObjectKey = (awsId) =>
+  Boolean(
+    awsId &&
+      !awsId.includes("..") &&
+      ALLOWED_FOLDERS.some((folder) => awsId.startsWith(`${folder}/`)),
+  );
 
 const sanitizeFilename = (name, originalname) => {
   const ext = (path.extname(originalname || "") || ".jpg").toLowerCase();
@@ -82,10 +104,9 @@ router.post(
       let contentType = file.mimetype || "application/octet-stream";
 
       const requestedFolder = String(req.body?.folder || "").trim();
-      const folder =
-        requestedFolder === "aadhar_docs" || requestedFolder === "spandan_docs"
-          ? requestedFolder
-          : "spandan_images";
+      const folder = ALLOWED_FOLDERS.includes(requestedFolder)
+        ? requestedFolder
+        : "player_images";
 
       if (isImageMime(file.mimetype)) {
         try {
@@ -102,7 +123,9 @@ router.post(
 
       const ext = path.extname(filename) || (isImageMime(contentType) ? ".webp" : "");
       const base = path.basename(filename, ext).replace(/_+$/g, "") || "spandan_file";
-      filename = `${base}_${Date.now()}${ext}`;
+      const hasCustomName = Boolean(String(req.body?.filename || "").trim());
+      // Player uploads pass an exact logical name; keep it stable so replace/delete is predictable.
+      filename = hasCustomName ? `${base}${ext}` : `${base}_${Date.now()}${ext}`;
 
       const key = `${folder}/${filename}`;
 
@@ -118,7 +141,8 @@ router.post(
 
         return res.status(200).json({
           data: {
-            url: publicUrlForKey(key),
+            // Private bucket: return a short-lived signed URL (no public R2.dev needed).
+            url: resolveFileUrl(key),
             name: filename,
             awsId: key,
           },
@@ -149,6 +173,38 @@ router.post(
   },
 );
 
+router.get("/signed-url", requireAuth, async (req, res) => {
+  if (!isStaff(req.user?.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+
+  const awsId = String(req.query?.awsId || "")
+    .trim()
+    .replace(/^\//, "");
+  if (!isValidObjectKey(awsId)) {
+    return res.status(400).json({ message: "Invalid file." });
+  }
+
+  if (!isR2Configured()) {
+    const publicBase = String(
+      process.env.API_PUBLIC_URL || `http://localhost:${process.env.PORT || 8090}`,
+    ).replace(/\/?$/, "");
+    return res.status(200).json({
+      data: {
+        url: `${publicBase}/uploads/${awsId}`,
+        awsId,
+      },
+    });
+  }
+
+  return res.status(200).json({
+    data: {
+      url: signedUrlForKey(awsId),
+      awsId,
+    },
+  });
+});
+
 router.delete("/delete", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user?.role)) {
@@ -158,11 +214,7 @@ router.delete("/delete", async (req, res) => {
   const awsId = String(req.body?.awsId || req.query?.awsId || "")
     .trim()
     .replace(/^\//, "");
-  if (
-    !awsId ||
-    awsId.includes("..") ||
-    !/^(spandan_images|spandan_docs|aadhar_docs)\//.test(awsId)
-  ) {
+  if (!isValidObjectKey(awsId)) {
     return res.status(400).json({ message: "Invalid file." });
   }
 
