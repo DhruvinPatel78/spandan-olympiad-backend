@@ -1,12 +1,30 @@
 const express = require("express");
 const Player = require("../models/player");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { resolveFileUrl } = require("../utils/r2");
 
 const router = express.Router();
 
 const isStaff = (role) => {
   const r = String(role || "").toLowerCase();
   return r === "admin" || r === "manager";
+};
+
+const withFreshFileUrls = (player) => {
+  const data = typeof player?.toJSON === "function" ? player.toJSON() : { ...player };
+  if (data.photo?.awsId) {
+    data.photo = {
+      ...data.photo,
+      url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
+    };
+  }
+  if (data.aadharCard?.awsId) {
+    data.aadharCard = {
+      ...data.aadharCard,
+      url: resolveFileUrl(data.aadharCard.awsId) || data.aadharCard.url || "",
+    };
+  }
+  return data;
 };
 
 const T_SHIRT_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
@@ -51,6 +69,8 @@ const pickPlayerFields = (body = {}) => {
   };
 };
 
+const DIGITS_ONLY = /^\d+$/;
+
 const validatePlayer = (fields) => {
   if (
     !fields.firstName ||
@@ -68,6 +88,12 @@ const validatePlayer = (fields) => {
   if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.mobile)) {
     return "Enter a valid mobile number.";
   }
+  if (!DIGITS_ONLY.test(fields.familyId)) {
+    return "Family ID must contain numbers only.";
+  }
+  if (!DIGITS_ONLY.test(fields.yskNo)) {
+    return "YSK number must contain numbers only.";
+  }
   if (!T_SHIRT_SIZES.includes(fields.tShirtSize)) {
     return "Invalid t-shirt size.";
   }
@@ -75,6 +101,22 @@ const validatePlayer = (fields) => {
     return "Invalid gender.";
   }
   return null;
+};
+
+const findUniqueConflict = async (fields, excludeId = null) => {
+  const filter = { yskNo: fields.yskNo };
+  if (excludeId) {
+    filter._id = { $ne: excludeId };
+  }
+  const existing = await Player.findOne(filter).select("yskNo").lean();
+  if (!existing) return null;
+  return "YSK number already exists.";
+};
+
+const duplicateKeyMessage = (error) => {
+  const key = Object.keys(error?.keyPattern || {})[0];
+  if (key === "yskNo") return "YSK number already exists.";
+  return "A player with these details already exists.";
 };
 
 router.use(verifyToken());
@@ -109,7 +151,7 @@ router.get("/list", async (req, res) => {
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => row.toJSON()),
+      data: data.map((row) => withFreshFileUrls(row)),
     });
   } catch (error) {
     console.error("player list failed", error);
@@ -127,7 +169,7 @@ router.get("/get-all-list", async (req, res) => {
       firstName: 1,
       lastName: 1,
     });
-    return res.status(200).json(data.map((row) => row.toJSON()));
+    return res.status(200).json(data.map((row) => withFreshFileUrls(row)));
   } catch (error) {
     console.error("player get-all-list failed", error);
     return res.status(500).json({ message: "Could not load players." });
@@ -144,7 +186,7 @@ router.get("/getInfo/:id", async (req, res) => {
     if (!row) {
       return res.status(404).json({ message: "Player not found." });
     }
-    return res.status(200).json(row.toJSON());
+    return res.status(200).json(withFreshFileUrls(row));
   } catch (error) {
     console.error("player getInfo failed", error);
     return res.status(500).json({ message: "Could not load player." });
@@ -163,15 +205,23 @@ router.post("/add", async (req, res) => {
       return res.status(400).json({ message: invalid });
     }
 
+    const conflict = await findUniqueConflict(fields);
+    if (conflict) {
+      return res.status(409).json({ message: conflict });
+    }
+
     const row = await Player.create({
       ...fields,
       createdBy: req.user.id,
     });
     return res.status(201).json({
       message: "Player created.",
-      data: row.toJSON(),
+      data: withFreshFileUrls(row),
     });
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ message: duplicateKeyMessage(error) });
+    }
     console.error("player add failed", error);
     return res.status(500).json({ message: "Could not create player." });
   }
@@ -194,6 +244,11 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(400).json({ message: invalid });
     }
 
+    const conflict = await findUniqueConflict(fields, row._id);
+    if (conflict) {
+      return res.status(409).json({ message: conflict });
+    }
+
     Object.assign(row, fields);
     if (typeof req.body.active === "boolean") {
       row.active = req.body.active;
@@ -201,9 +256,12 @@ router.patch("/update/:id", async (req, res) => {
     await row.save();
     return res.status(200).json({
       message: "Player updated.",
-      data: row.toJSON(),
+      data: withFreshFileUrls(row),
     });
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ message: duplicateKeyMessage(error) });
+    }
     console.error("player update failed", error);
     return res.status(500).json({ message: "Could not update player." });
   }

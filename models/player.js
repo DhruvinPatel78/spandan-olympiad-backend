@@ -16,7 +16,7 @@ const playerSchema = new mongoose.Schema(
     mobile: { type: String, required: true, trim: true },
     dateOfBirth: { type: String, required: true, trim: true },
     familyId: { type: String, required: true, trim: true },
-    yskNo: { type: String, required: true, trim: true },
+    yskNo: { type: String, required: true, trim: true, unique: true },
     tShirtSize: {
       type: String,
       enum: ["XS", "S", "M", "L", "XL", "XXL"],
@@ -39,7 +39,6 @@ const playerSchema = new mongoose.Schema(
 
 playerSchema.index({ mobile: 1 });
 playerSchema.index({ familyId: 1 });
-playerSchema.index({ yskNo: 1 });
 
 playerSchema.set("toJSON", {
   virtuals: true,
