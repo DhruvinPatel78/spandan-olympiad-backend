@@ -131,6 +131,12 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const filter = {};
+    if (req.query.region) {
+      filter.region = new RegExp(`^${String(req.query.region).trim()}$`, "i");
+    }
+    if (req.query.council) {
+      filter.council = new RegExp(`^${String(req.query.council).trim()}$`, "i");
+    }
     if (req.query.q) {
       const q = String(req.query.q).trim();
       filter.$or = [
