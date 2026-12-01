@@ -8,9 +8,8 @@ const {
   BUCKET,
   isR2Configured,
   resolveFileUrl,
-  signedUrlForKey,
 } = require("../utils/r2");
-const { verifyToken, errorCheck, requireAuth } = require("../utils/auth");
+const { verifyToken, errorCheck } = require("../utils/auth");
 const { convertToModernFormat } = require("../utils/compressYuvaPhoto");
 
 const LOCAL_UPLOAD_DIR = path.join(__dirname, "..", "uploads");
@@ -173,38 +172,6 @@ router.post(
     }
   },
 );
-
-router.get("/signed-url", requireAuth, async (req, res) => {
-  if (!isStaff(req.user?.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
-
-  const awsId = String(req.query?.awsId || "")
-    .trim()
-    .replace(/^\//, "");
-  if (!isValidObjectKey(awsId)) {
-    return res.status(400).json({ message: "Invalid file." });
-  }
-
-  if (!isR2Configured()) {
-    const publicBase = String(
-      process.env.API_PUBLIC_URL || `http://localhost:${process.env.PORT || 8090}`,
-    ).replace(/\/?$/, "");
-    return res.status(200).json({
-      data: {
-        url: `${publicBase}/uploads/${awsId}`,
-        awsId,
-      },
-    });
-  }
-
-  return res.status(200).json({
-    data: {
-      url: signedUrlForKey(awsId),
-      awsId,
-    },
-  });
-});
 
 router.delete("/delete", async (req, res) => {
   if (errorCheck(req, res)) return;

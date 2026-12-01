@@ -34,80 +34,10 @@ const phoneVariantsFor = (raw = "") => {
   return [...new Set(variants.filter(Boolean))];
 };
 
-const generateUniqueUserName = async (firstName = "", lastName = "") => {
-  const base =
-    `${firstName}${lastName}`
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]/g, "")
-      .slice(0, 24) || "user";
-  if (!(await User.exists({ userName: base }))) {
-    return base;
-  }
-  for (let i = 1; i <= 50; i += 1) {
-    const candidate = `${base}${i}`;
-    if (!(await User.exists({ userName: candidate }))) {
-      return candidate;
-    }
-  }
-  return `${base}_${Date.now().toString(36)}`;
-};
-
-const splitName = (name = "") => {
-  const parts = String(name).trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return { firstName: "", lastName: "" };
-  if (parts.length === 1) return { firstName: parts[0], lastName: "" };
-  return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
-};
-
 const buildName = (firstName, lastName, fallback = "") => {
   const full = `${String(firstName || "").trim()} ${String(lastName || "").trim()}`.trim();
   return full || String(fallback || "").trim();
 };
-
-router.post("/signup", async (req, res) => {
-  try {
-    const name = String(req.body?.name || "").trim();
-    const email = String(req.body?.email || "").trim().toLowerCase();
-    const mobile = String(req.body?.mobile || req.body?.phone || "").trim();
-    const password = String(req.body?.password || "");
-
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: "Name, email and password are required." });
-    }
-    if (password.length < 6) {
-      return res.status(400).json({ message: "Password must be at least 6 characters." });
-    }
-
-    const existing = await User.findOne({ email });
-    if (existing) {
-      return res.status(409).json({ message: "Email already registered." });
-    }
-
-    const { firstName, lastName } = splitName(name);
-    const userName = await generateUniqueUserName(firstName, lastName);
-    const hashed = await bcrypt.hash(password, 10);
-    const user = await User.create({
-      name,
-      firstName,
-      lastName,
-      userName,
-      email,
-      mobile,
-      password: hashed,
-      role: "participant",
-    });
-
-    const token = signToken(user);
-    return res.status(201).json({
-      message: "Account created.",
-      token,
-      user: user.toJSON(),
-    });
-  } catch (error) {
-    console.error("signup failed", error);
-    return res.status(500).json({ message: "Could not create account." });
-  }
-});
 
 router.post("/signIn", async (req, res) => {
   try {
@@ -178,23 +108,6 @@ router.get("/me", async (req, res) => {
   } catch (error) {
     console.error("me failed", error);
     return res.status(500).json({ message: "Could not load profile." });
-  }
-});
-
-router.get("/getInfo/:id", async (req, res) => {
-  if (errorCheck(req, res)) return;
-  try {
-    if (!isStaff(req.user.role) && req.user.id !== req.params.id) {
-      return res.status(403).json({ message: "Not allowed." });
-    }
-    const user = await User.findById(req.params.id);
-    if (!user) {
-      return res.status(404).json({ message: "User not found." });
-    }
-    return res.status(200).json(user.toJSON());
-  } catch (error) {
-    console.error("getInfo failed", error);
-    return res.status(500).json({ message: "Could not load user." });
   }
 });
 

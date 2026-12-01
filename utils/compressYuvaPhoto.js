@@ -1,4 +1,3 @@
-const fs = require("fs/promises");
 const sharp = require("sharp");
 
 const MAX_EDGE = 1200;
@@ -10,10 +9,12 @@ const withWebpExt = (name) =>
 
 /**
  * Direct WebP optimization: rotate, resize, and encode once.
- * Skips JPEG so quality is not reduced by a double encode.
  * Same implementation as Yuvadarpan (utils/compressYuvaPhoto.js).
  */
-const convertToModernFormat = async (input, contentType = "application/octet-stream") => {
+const convertToModernFormat = async (
+  input,
+  contentType = "application/octet-stream",
+) => {
   if (!input) {
     return {
       body: input,
@@ -55,13 +56,6 @@ const convertToModernFormat = async (input, contentType = "application/octet-str
   };
 };
 
-const compressYuvaPhoto = async (file) => {
-  const original = await fs.readFile(file.path);
-  return convertToModernFormat(original, file.mimetype);
-};
-
 module.exports = {
-  compressYuvaPhoto,
   convertToModernFormat,
-  withWebpExt,
 };

@@ -74,11 +74,6 @@ const resolveFileUrl = (key) => {
 module.exports = {
   r2,
   BUCKET,
-  ENDPOINT,
-  PUBLIC_BASE_URL,
-  SIGNED_URL_TTL_SECONDS,
   isR2Configured,
-  publicUrlForKey,
-  signedUrlForKey,
   resolveFileUrl,
 };

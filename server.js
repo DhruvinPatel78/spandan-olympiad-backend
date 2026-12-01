@@ -26,7 +26,6 @@ const teamRouter = require("./routes/team");
 const sportRouter = require("./routes/sport");
 const eventRouter = require("./routes/event");
 const imageRouter = require("./routes/image");
-const dashboardRouter = require("./routes/dashboard");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -55,18 +54,17 @@ const whitelist = [
 const isLocalDevOrigin = (origin = "") =>
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 
-const corsOptions = {
-  origin(origin, callback) {
-    if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
-};
-
-//app.use(cors(corsOptions));
-app.use(cors());
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
+  }),
+);
 app.use(logger);
 app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
@@ -83,7 +81,6 @@ app.use("/team", teamRouter);
 app.use("/sport", sportRouter);
 app.use("/event", eventRouter);
 app.use("/image", imageRouter);
-app.use("/dashboard", dashboardRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);

@@ -165,40 +165,6 @@ router.get("/list", async (req, res) => {
   }
 });
 
-router.get("/get-all-list", async (req, res) => {
-  if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
-  try {
-    const data = await Player.find({ active: { $ne: false } }).sort({
-      firstName: 1,
-      lastName: 1,
-    });
-    return res.status(200).json(data.map((row) => withFreshFileUrls(row)));
-  } catch (error) {
-    console.error("player get-all-list failed", error);
-    return res.status(500).json({ message: "Could not load players." });
-  }
-});
-
-router.get("/getInfo/:id", async (req, res) => {
-  if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
-  try {
-    const row = await Player.findById(req.params.id);
-    if (!row) {
-      return res.status(404).json({ message: "Player not found." });
-    }
-    return res.status(200).json(withFreshFileUrls(row));
-  } catch (error) {
-    console.error("player getInfo failed", error);
-    return res.status(500).json({ message: "Could not load player." });
-  }
-});
-
 router.post("/add", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {
