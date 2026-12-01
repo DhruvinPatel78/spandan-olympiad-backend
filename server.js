@@ -54,18 +54,17 @@ const whitelist = [
 const isLocalDevOrigin = (origin = "") =>
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 
-const corsOptions = {
-  origin(origin, callback) {
-    if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
-};
-
-//app.use(cors(corsOptions));
-app.use(cors());
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
+  }),
+);
 app.use(logger);
 app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));

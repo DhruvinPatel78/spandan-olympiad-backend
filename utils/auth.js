@@ -1,14 +1,8 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/user");
 
-const WRITE_METHODS = ["POST", "DELETE", "PATCH", "PUT"];
-
-const verifyToken = (options = {}) => {
-  const methods = options.methods;
+const verifyToken = () => {
   return async (req, res, next) => {
-    if (methods && !methods.includes(req.method)) {
-      return next();
-    }
     const authHeader = req.headers.authorization;
     if (!authHeader) {
       req.error = { message: "no-token" };
@@ -52,13 +46,6 @@ const errorCheck = (req, res) => {
   return false;
 };
 
-const requireAuth = (req, res, next) => {
-  if (errorCheck(req, res)) {
-    return;
-  }
-  next();
-};
-
 const requireAdmin = (req, res, next) => {
   if (errorCheck(req, res)) {
     return;
@@ -69,22 +56,8 @@ const requireAdmin = (req, res, next) => {
   next();
 };
 
-const requireStaff = (req, res, next) => {
-  if (errorCheck(req, res)) {
-    return;
-  }
-  const role = String(req.user?.role || "").toLowerCase();
-  if (role !== "admin" && role !== "manager") {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
-  next();
-};
-
 module.exports = {
   verifyToken,
   errorCheck,
-  requireAuth,
   requireAdmin,
-  requireStaff,
-  WRITE_METHODS,
 };

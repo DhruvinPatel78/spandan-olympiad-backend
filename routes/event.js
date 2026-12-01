@@ -201,22 +201,6 @@ router.get("/list", async (req, res) => {
   }
 });
 
-router.get("/get-all-list", async (req, res) => {
-  if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
-  try {
-    const data = await populateEvent(
-      Event.find({ active: true }).sort({ eventStartDateTime: 1 }),
-    );
-    return res.status(200).json({ data: data.map(withFreshEvent) });
-  } catch (error) {
-    console.error("event get-all-list failed", error);
-    return res.status(500).json({ message: "Could not load events." });
-  }
-});
-
 router.get("/getInfo/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {

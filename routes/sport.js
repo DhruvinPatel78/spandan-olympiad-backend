@@ -89,23 +89,6 @@ router.get("/get-all-list", async (req, res) => {
   }
 });
 
-router.get("/getInfo/:id", async (req, res) => {
-  if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
-  try {
-    const row = await Sport.findById(req.params.id);
-    if (!row) {
-      return res.status(404).json({ message: "Sport not found." });
-    }
-    return res.status(200).json(row);
-  } catch (error) {
-    console.error("sport getInfo failed", error);
-    return res.status(500).json({ message: "Could not load sport." });
-  }
-});
-
 router.post("/add", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isAdmin(req.user.role)) {
