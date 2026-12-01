@@ -1,16 +1,38 @@
 const mongoose = require("mongoose");
 
+const fileRefSchema = new mongoose.Schema(
+  {
+    url: { type: String, default: "" },
+    name: { type: String, default: "" },
+    awsId: { type: String, default: "" },
+  },
+  { _id: false },
+);
+
 const teamSchema = new mongoose.Schema(
   {
     teamName: { type: String, required: true, trim: true },
-    sponsor: { type: String, required: true, trim: true },
+    teamType: {
+      type: String,
+      required: true,
+      enum: ["male", "female"],
+      trim: true,
+      lowercase: true,
+    },
+    sponsor: { type: String, default: "", trim: true },
     region: { type: String, required: true, trim: true },
     council: { type: String, required: true, trim: true },
     captain: { type: String, required: true, trim: true },
-    viceCaptain: { type: String, required: true, trim: true },
+    viceCaptain: { type: String, default: "", trim: true },
     contactPersonName: { type: String, required: true, trim: true },
     contactPersonNumber: { type: String, required: true, trim: true },
-    players: { type: [String], default: [] },
+    players: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Player",
+      },
+    ],
+    photo: { type: fileRefSchema, default: () => ({}) },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },

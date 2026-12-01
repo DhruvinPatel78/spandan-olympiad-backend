@@ -1,6 +1,8 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { resolveFileUrl } = require("../utils/r2");
 
 const router = express.Router();
 
@@ -9,21 +11,85 @@ const isStaff = (role) => {
   return r === "admin" || r === "manager";
 };
 
-const normalizePlayers = (body = {}) => {
-  if (Array.isArray(body.players)) {
-    return body.players.map((name) => String(name || "").trim()).filter(Boolean);
+const normalizeFileRef = (value) => {
+  if (!value || typeof value !== "object") {
+    return { url: "", name: "", awsId: "" };
   }
-  if (typeof body.playersText === "string") {
-    return body.playersText
-      .split(",")
-      .map((name) => name.trim())
-      .filter(Boolean);
-  }
-  return [];
+  return {
+    url: String(value.url || "").trim(),
+    name: String(value.name || "").trim(),
+    awsId: String(value.awsId || "").trim(),
+  };
 };
+
+const withFreshPlayerUrls = (player) => {
+  if (!player) return player;
+  const data =
+    typeof player.toJSON === "function"
+      ? player.toJSON()
+      : { ...player, id: String(player._id || player.id || "") };
+  if (data.photo?.awsId) {
+    data.photo = {
+      ...data.photo,
+      url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
+    };
+  }
+  if (data.aadharCard?.awsId) {
+    data.aadharCard = {
+      ...data.aadharCard,
+      url: resolveFileUrl(data.aadharCard.awsId) || data.aadharCard.url || "",
+    };
+  }
+  return data;
+};
+
+const withFreshFileUrls = (team) => {
+  const data = typeof team?.toJSON === "function" ? team.toJSON() : { ...team };
+  if (data.photo?.awsId) {
+    data.photo = {
+      ...data.photo,
+      url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
+    };
+  }
+  if (Array.isArray(data.players)) {
+    data.players = data.players.map((player) => {
+      if (player && typeof player === "object") {
+        return withFreshPlayerUrls(player);
+      }
+      return player;
+    });
+  }
+  return data;
+};
+
+const normalizePlayers = (body = {}) => {
+  const source = Array.isArray(body.players)
+    ? body.players
+    : typeof body.playersText === "string"
+      ? body.playersText.split(",")
+      : [];
+
+  return [
+    ...new Set(
+      source
+        .map((item) => {
+          if (item && typeof item === "object") {
+            return String(item.id || item._id || "").trim();
+          }
+          return String(item || "").trim();
+        })
+        .filter((id) => mongoose.Types.ObjectId.isValid(id)),
+    ),
+  ];
+};
+
+const TEAM_TYPES = new Set(["male", "female"]);
 
 const pickTeamFields = (body = {}) => ({
   teamName: String(body.teamName || "").trim(),
+  teamType: String(body.teamType || "")
+    .trim()
+    .toLowerCase(),
   sponsor: String(body.sponsor || "").trim(),
   region: String(body.region || "").trim(),
   council: String(body.council || "").trim(),
@@ -32,20 +98,23 @@ const pickTeamFields = (body = {}) => ({
   contactPersonName: String(body.contactPersonName || "").trim(),
   contactPersonNumber: String(body.contactPersonNumber || "").trim(),
   players: normalizePlayers(body),
+  photo: normalizeFileRef(body.photo),
 });
 
 const validateTeam = (fields) => {
   if (
     !fields.teamName ||
-    !fields.sponsor ||
+    !fields.teamType ||
     !fields.region ||
     !fields.council ||
     !fields.captain ||
-    !fields.viceCaptain ||
     !fields.contactPersonName ||
     !fields.contactPersonNumber
   ) {
     return "All required team fields must be provided.";
+  }
+  if (!TEAM_TYPES.has(fields.teamType)) {
+    return "Team type must be Male or Female.";
   }
   if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)) {
     return "Enter a valid contact person number.";
@@ -55,6 +124,13 @@ const validateTeam = (fields) => {
   }
   return null;
 };
+
+const populatePlayers = (query) =>
+  query.populate({
+    path: "players",
+    select:
+      "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize gender region council photo aadharCard active",
+  });
 
 router.use(verifyToken());
 
@@ -72,6 +148,7 @@ router.get("/list", async (req, res) => {
       const q = String(req.query.q).trim();
       filter.$or = [
         { teamName: new RegExp(q, "i") },
+        { teamType: new RegExp(q, "i") },
         { sponsor: new RegExp(q, "i") },
         { region: new RegExp(q, "i") },
         { council: new RegExp(q, "i") },
@@ -82,13 +159,15 @@ router.get("/list", async (req, res) => {
     }
     const [total, data] = await Promise.all([
       Team.countDocuments(filter),
-      Team.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      populatePlayers(
+        Team.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      ),
     ]);
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => row.toJSON()),
+      data: data.map((row) => withFreshFileUrls(row)),
     });
   } catch (error) {
     console.error("team list failed", error);
@@ -102,8 +181,10 @@ router.get("/get-all-list", async (req, res) => {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
-    const data = await Team.find({ active: { $ne: false } }).sort({ teamName: 1 });
-    return res.status(200).json(data.map((row) => row.toJSON()));
+    const data = await populatePlayers(
+      Team.find({ active: { $ne: false } }).sort({ teamName: 1 }),
+    );
+    return res.status(200).json(data.map((row) => withFreshFileUrls(row)));
   } catch (error) {
     console.error("team get-all-list failed", error);
     return res.status(500).json({ message: "Could not load teams." });
@@ -116,11 +197,11 @@ router.get("/getInfo/:id", async (req, res) => {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
-    const row = await Team.findById(req.params.id);
+    const row = await populatePlayers(Team.findById(req.params.id));
     if (!row) {
       return res.status(404).json({ message: "Team not found." });
     }
-    return res.status(200).json(row.toJSON());
+    return res.status(200).json(withFreshFileUrls(row));
   } catch (error) {
     console.error("team getInfo failed", error);
     return res.status(500).json({ message: "Could not load team." });
@@ -139,13 +220,14 @@ router.post("/add", async (req, res) => {
       return res.status(400).json({ message: invalid });
     }
 
-    const row = await Team.create({
+    const created = await Team.create({
       ...fields,
       createdBy: req.user.id,
     });
+    const row = await populatePlayers(Team.findById(created._id));
     return res.status(201).json({
       message: "Team created.",
-      data: row.toJSON(),
+      data: withFreshFileUrls(row),
     });
   } catch (error) {
     console.error("team add failed", error);
@@ -167,7 +249,13 @@ router.patch("/update/:id", async (req, res) => {
     const merged = {
       ...row.toObject(),
       ...req.body,
-      players: req.body.players || req.body.playersText ? normalizePlayers(req.body) : row.players,
+      players:
+        req.body.players || req.body.playersText
+          ? normalizePlayers(req.body)
+          : row.players,
+      photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
+        ? req.body.photo
+        : row.photo,
     };
     const fields = pickTeamFields(merged);
     const invalid = validateTeam(fields);
@@ -180,9 +268,10 @@ router.patch("/update/:id", async (req, res) => {
       row.active = req.body.active;
     }
     await row.save();
+    const populated = await populatePlayers(Team.findById(row._id));
     return res.status(200).json({
       message: "Team updated.",
-      data: row.toJSON(),
+      data: withFreshFileUrls(populated),
     });
   } catch (error) {
     console.error("team update failed", error);

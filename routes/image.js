@@ -31,6 +31,7 @@ const isStaff = (role) => {
 const ALLOWED_FOLDERS = [
   "player_images",
   "player_aadhaar",
+  "team_images",
   // legacy folders (existing objects / older clients)
   "spandan_images",
   "spandan_docs",
