@@ -155,8 +155,8 @@ router.post("/add", async (req, res) => {
 
 router.patch("/update/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (String(req.user.role).toLowerCase() !== "admin") {
+    return res.status(403).json({ message: "Admin access required." });
   }
   try {
     const row = await Team.findById(req.params.id);

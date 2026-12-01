@@ -42,12 +42,19 @@ const logger = (req, res, next) => {
 const whitelist = [
   process.env.FRONTEND_URL,
   "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5174",
   "http://localhost:3000",
+  "http://localhost:4173",
 ].filter(Boolean);
+
+const isLocalDevOrigin = (origin = "") =>
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 
 const corsOptions = {
   origin(origin, callback) {
-    if (!origin || whitelist.includes(origin)) {
+    if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
       callback(null, true);
     } else {
       callback(new Error("Not allowed by CORS"));
