@@ -5,14 +5,20 @@ const userSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     firstName: { type: String, trim: true, default: "" },
     lastName: { type: String, trim: true, default: "" },
-    email: {
+    userName: {
       type: String,
       required: true,
+      trim: true,
+      lowercase: true,
       unique: true,
+    },
+    email: {
+      type: String,
+      unique: true,
+      sparse: true,
       lowercase: true,
       trim: true,
     },
-    phone: { type: String, trim: true, default: "" },
     mobile: { type: String, trim: true, default: "" },
     city: { type: String, trim: true, default: "" },
     password: { type: String, required: true },
@@ -32,8 +38,6 @@ userSchema.set("toJSON", {
   transform(_doc, ret) {
     ret.id = ret._id;
     ret.userType = ret.role;
-    if (!ret.mobile && ret.phone) ret.mobile = ret.phone;
-    if (!ret.phone && ret.mobile) ret.phone = ret.mobile;
     delete ret._id;
     delete ret.__v;
     delete ret.password;

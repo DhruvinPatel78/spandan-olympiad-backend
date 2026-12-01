@@ -13,13 +13,44 @@ const isStaff = (role) => STAFF_ROLES.includes(String(role || "").toLowerCase())
 const signToken = (user) =>
   jwt.sign(
     {
-      email: user.email,
+      userName: user.userName || "",
+      email: user.email || "",
       role: user.role,
       id: String(user._id),
     },
     process.env.JWT_SECRET,
     { expiresIn: "10d" },
   );
+
+const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,}$/;
+
+const phoneVariantsFor = (raw = "") => {
+  const trimmed = String(raw || "").trim();
+  const digits = trimmed.replace(/\D/g, "");
+  const variants = [trimmed];
+  if (digits.length >= 10) {
+    variants.push(digits, digits.slice(-10));
+  }
+  return [...new Set(variants.filter(Boolean))];
+};
+
+const generateUniqueUserName = async (firstName = "", lastName = "") => {
+  const base =
+    `${firstName}${lastName}`
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, "")
+      .slice(0, 24) || "user";
+  if (!(await User.exists({ userName: base }))) {
+    return base;
+  }
+  for (let i = 1; i <= 50; i += 1) {
+    const candidate = `${base}${i}`;
+    if (!(await User.exists({ userName: candidate }))) {
+      return candidate;
+    }
+  }
+  return `${base}_${Date.now().toString(36)}`;
+};
 
 const splitName = (name = "") => {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -37,7 +68,7 @@ router.post("/signup", async (req, res) => {
   try {
     const name = String(req.body?.name || "").trim();
     const email = String(req.body?.email || "").trim().toLowerCase();
-    const phone = String(req.body?.phone || req.body?.mobile || "").trim();
+    const mobile = String(req.body?.mobile || req.body?.phone || "").trim();
     const password = String(req.body?.password || "");
 
     if (!name || !email || !password) {
@@ -53,14 +84,15 @@ router.post("/signup", async (req, res) => {
     }
 
     const { firstName, lastName } = splitName(name);
+    const userName = await generateUniqueUserName(firstName, lastName);
     const hashed = await bcrypt.hash(password, 10);
     const user = await User.create({
       name,
       firstName,
       lastName,
+      userName,
       email,
-      phone,
-      mobile: phone,
+      mobile,
       password: hashed,
       role: "participant",
     });
@@ -79,25 +111,36 @@ router.post("/signup", async (req, res) => {
 
 router.post("/signIn", async (req, res) => {
   try {
-    const identifier = String(req.body?.email || req.body?.mobile || req.body?.phone || "")
-      .trim()
-      .toLowerCase();
+    const rawIdentifier = String(
+      req.body?.identifier ||
+        req.body?.userName ||
+        req.body?.username ||
+        req.body?.mobile ||
+        req.body?.phone ||
+        req.body?.email ||
+        "",
+    ).trim();
+    const identifier = rawIdentifier.toLowerCase();
     const password = String(req.body?.password || "");
     if (!identifier || !password) {
-      return res.status(400).json({ message: "Email/mobile and password are required." });
+      return res.status(400).json({
+        message: "Username or mobile number and password are required.",
+      });
     }
+
+    const phoneVariants = phoneVariantsFor(rawIdentifier);
 
     const user = await User.findOne({
       $or: [
+        { userName: identifier },
+        { mobile: { $in: phoneVariants } },
         { email: identifier },
-        { mobile: identifier },
-        { phone: identifier },
-        { mobile: String(req.body?.email || "").trim() },
-        { phone: String(req.body?.email || "").trim() },
       ],
     });
     if (!user) {
-      return res.status(401).json({ message: "Invalid email or password." });
+      return res.status(401).json({
+        message: "Invalid username / mobile number or password.",
+      });
     }
     if (user.active === false || user.allowed === false) {
       return res.status(403).json({ message: "Account is not active." });
@@ -105,7 +148,9 @@ router.post("/signIn", async (req, res) => {
 
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) {
-      return res.status(401).json({ message: "Invalid email or password." });
+      return res.status(401).json({
+        message: "Invalid username / mobile number or password.",
+      });
     }
 
     const token = signToken(user);
@@ -153,6 +198,38 @@ router.get("/getInfo/:id", async (req, res) => {
   }
 });
 
+router.get("/check-username", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  try {
+    const userName = String(req.query.userName || req.query.username || "")
+      .trim()
+      .toLowerCase();
+    const excludeId = String(req.query.excludeId || "").trim();
+    if (!userName || !USERNAME_REGEX.test(userName)) {
+      return res.status(400).json({
+        exists: false,
+        message:
+          "Username must be at least 3 characters (letters, numbers, ., _, -).",
+      });
+    }
+    const query = { userName };
+    if (excludeId) {
+      query._id = { $ne: excludeId };
+    }
+    const exists = Boolean(await User.exists(query));
+    return res.status(200).json({
+      exists,
+      message: exists ? "Username exists" : "Username success",
+    });
+  } catch (error) {
+    console.error("check-username failed", error);
+    return res.status(500).json({ message: "Could not verify username." });
+  }
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {
@@ -174,8 +251,8 @@ router.get("/list", async (req, res) => {
         { name: new RegExp(q, "i") },
         { firstName: new RegExp(q, "i") },
         { lastName: new RegExp(q, "i") },
+        { userName: new RegExp(q, "i") },
         { email: new RegExp(q, "i") },
-        { phone: new RegExp(q, "i") },
         { mobile: new RegExp(q, "i") },
         { city: new RegExp(q, "i") },
       ];
@@ -210,12 +287,21 @@ router.post("/add", async (req, res) => {
     const userType = String(req.body?.userType || req.body?.role || "manager")
       .trim()
       .toLowerCase();
-    const email = String(req.body?.email || "").trim().toLowerCase() ||
-      `${mobile.replace(/\D/g, "")}@users.spandan.local`;
+    const userName = String(req.body?.userName || req.body?.username || "")
+      .trim()
+      .toLowerCase();
+    const email = String(req.body?.email || "").trim().toLowerCase();
 
-    if (!firstName || !lastName || !mobile || !city || !password) {
+    if (!firstName || !lastName || !userName || !mobile || !city || !password) {
       return res.status(400).json({
-        message: "firstName, lastName, mobile, city and password are required.",
+        message:
+          "firstName, lastName, userName, mobile, city and password are required.",
+      });
+    }
+    if (!USERNAME_REGEX.test(userName)) {
+      return res.status(400).json({
+        message:
+          "Username must be at least 3 characters (letters, numbers, ., _, -).",
       });
     }
     if (!STAFF_ROLES.includes(userType)) {
@@ -228,27 +314,39 @@ router.post("/add", async (req, res) => {
       return res.status(400).json({ message: "Enter a valid mobile number." });
     }
 
-    const existing = await User.findOne({
-      $or: [{ email }, { mobile }, { phone: mobile }],
-    });
+    if (await User.exists({ userName })) {
+      return res.status(409).json({ message: "Username exists" });
+    }
+
+    const phoneVariants = phoneVariantsFor(mobile);
+    const conflictOr = [{ mobile: { $in: phoneVariants } }];
+    if (email) conflictOr.push({ email });
+
+    const existing = await User.findOne({ $or: conflictOr });
     if (existing) {
-      return res.status(409).json({ message: "User with this mobile/email already exists." });
+      return res.status(409).json({
+        message: "User with this mobile or email already exists.",
+      });
     }
 
     const name = buildName(firstName, lastName);
-    const user = await User.create({
+    const doc = {
       name,
       firstName,
       lastName,
-      email,
-      phone: mobile,
+      userName,
       mobile,
       city,
       password: await bcrypt.hash(password, 10),
       role: userType,
       active: true,
       allowed: true,
-    });
+    };
+    if (email) {
+      doc.email = email;
+    }
+
+    const user = await User.create(doc);
 
     return res.status(201).json({
       message: "User created.",
@@ -274,16 +372,50 @@ router.patch("/update/:id", async (req, res) => {
     if (req.body.firstName !== undefined) user.firstName = String(req.body.firstName).trim();
     if (req.body.lastName !== undefined) user.lastName = String(req.body.lastName).trim();
     if (req.body.city !== undefined) user.city = String(req.body.city).trim();
+    if (req.body.userName !== undefined || req.body.username !== undefined) {
+      const nextUserName = String(
+        req.body.userName ?? req.body.username ?? "",
+      )
+        .trim()
+        .toLowerCase();
+      if (!nextUserName) {
+        return res.status(400).json({ message: "Username is required." });
+      }
+      if (!USERNAME_REGEX.test(nextUserName)) {
+        return res.status(400).json({
+          message:
+            "Username must be at least 3 characters (letters, numbers, ., _, -).",
+        });
+      }
+      const dupUserName = await User.findOne({
+        _id: { $ne: user._id },
+        userName: nextUserName,
+      });
+      if (dupUserName) {
+        return res.status(409).json({ message: "Username exists" });
+      }
+      user.userName = nextUserName;
+    }
     if (req.body.mobile !== undefined || req.body.phone !== undefined) {
       const mobile = String(req.body.mobile || req.body.phone || "").trim();
       if (mobile && !/^(\+\d{1,3}[- ]?)?\d{10}$/.test(mobile)) {
         return res.status(400).json({ message: "Enter a valid mobile number." });
       }
+      if (mobile) {
+        const phoneVariants = phoneVariantsFor(mobile);
+        const dupMobile = await User.findOne({
+          _id: { $ne: user._id },
+          mobile: { $in: phoneVariants },
+        });
+        if (dupMobile) {
+          return res.status(409).json({ message: "Mobile number already in use." });
+        }
+      }
       user.mobile = mobile;
-      user.phone = mobile;
     }
     if (req.body.email !== undefined) {
-      user.email = String(req.body.email).trim().toLowerCase();
+      const nextEmail = String(req.body.email || "").trim().toLowerCase();
+      user.email = nextEmail || undefined;
     }
     if (req.body.userType !== undefined || req.body.role !== undefined) {
       const role = String(req.body.userType || req.body.role).trim().toLowerCase();

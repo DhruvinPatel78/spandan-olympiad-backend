@@ -130,7 +130,7 @@ router.post(
       const dir = ensureLocalDir(folder);
       await fs.promises.writeFile(path.join(dir, filename), body);
       const publicBase = String(
-        process.env.API_PUBLIC_URL || `http://localhost:${process.env.PORT || 8090}`,
+          `http://localhost:${process.env.PORT || 8090}`,
       ).replace(/\/?$/, "");
       return res.status(200).json({
         data: {

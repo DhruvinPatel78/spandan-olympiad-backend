@@ -25,7 +25,8 @@ const verifyToken = (options = {}) => {
         return next();
       }
       req.user = {
-        email: account.email,
+        userName: account.userName || "",
+        email: account.email || "",
         role: account.role,
         id: String(account._id || account.id),
         name: account.name,
