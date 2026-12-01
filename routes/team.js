@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { resolveFileUrl } = require("../utils/r2");
+const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
@@ -225,6 +226,13 @@ router.post("/add", async (req, res) => {
       createdBy: req.user.id,
     });
     const row = await populatePlayers(Team.findById(created._id));
+    await recordActivity({
+      req,
+      action: "create",
+      entityType: "team",
+      entity: row,
+      next: row,
+    });
     return res.status(201).json({
       message: "Team created.",
       data: withFreshFileUrls(row),
@@ -246,8 +254,9 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(404).json({ message: "Team not found." });
     }
 
+    const previous = row.toObject();
     const merged = {
-      ...row.toObject(),
+      ...previous,
       ...req.body,
       players:
         req.body.players || req.body.playersText
@@ -269,6 +278,14 @@ router.patch("/update/:id", async (req, res) => {
     }
     await row.save();
     const populated = await populatePlayers(Team.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "team",
+      previous,
+      next: populated,
+      entity: populated,
+    });
     return res.status(200).json({
       message: "Team updated.",
       data: withFreshFileUrls(populated),
@@ -289,7 +306,9 @@ router.delete("/delete", async (req, res) => {
     if (!ids.length) {
       return res.status(400).json({ message: "ids array is required." });
     }
+    const rows = await Team.find({ _id: { $in: ids } });
     const result = await Team.deleteMany({ _id: { $in: ids } });
+    await recordActivityMany(req, "delete", "team", rows);
     return res.status(200).json({
       message: "Teams deleted.",
       deletedCount: result.deletedCount,
