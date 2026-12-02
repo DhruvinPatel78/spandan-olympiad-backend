@@ -9,7 +9,7 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
-const EVENT_TYPES = new Set(["male", "female"]);
+const EVENT_TYPES = new Set(["male", "female", "mixed"]);
 
 const isAdmin = (role) => String(role || "").toLowerCase() === "admin";
 const isStaff = (role) => {
@@ -109,7 +109,7 @@ const validateEvent = async (fields) => {
     return "All required event fields must be provided.";
   }
   if (!EVENT_TYPES.has(fields.eventType)) {
-    return "Event type must be Male or Female.";
+    return "Event type must be Male, Female, or Mixed.";
   }
   if (String(fields.team1) === String(fields.team2)) {
     return "Team 1 and Team 2 must be different.";

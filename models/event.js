@@ -17,7 +17,7 @@ const eventSchema = new mongoose.Schema(
     eventType: {
       type: String,
       required: true,
-      enum: ["male", "female"],
+      enum: ["male", "female", "mixed"],
       trim: true,
       lowercase: true,
     },
