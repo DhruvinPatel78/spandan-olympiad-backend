@@ -15,9 +15,14 @@ const teamSchema = new mongoose.Schema(
     teamType: {
       type: String,
       required: true,
-      enum: ["male", "female"],
+      enum: ["male", "female", "mixed"],
       trim: true,
       lowercase: true,
+    },
+    sport: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Sport",
+      default: null,
     },
     sponsor: { type: String, default: "", trim: true },
     region: { type: String, required: true, trim: true },
