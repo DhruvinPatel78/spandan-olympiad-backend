@@ -55,13 +55,12 @@ const whitelist = [
 const isLocalDevOrigin = (origin = "") =>
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 
-console.log("========ORIGIN======", origin, "=======");
-console.log("========WHITELIST======");
-console.log(whitelist);
-
 app.use(
   cors({
     origin(origin, callback) {
+      console.log("========ORIGIN======", origin, "=======");
+      console.log("========WHITELIST======");
+      console.log(whitelist);
       if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
         callback(null, true);
       } else {
