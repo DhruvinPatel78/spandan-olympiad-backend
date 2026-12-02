@@ -173,6 +173,43 @@ router.post(
   },
 );
 
+router.get("/fetch", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user?.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+
+  const awsId = String(req.query?.awsId || "")
+    .trim()
+    .replace(/^\//, "");
+  if (!isValidObjectKey(awsId)) {
+    return res.status(400).json({ message: "Invalid file." });
+  }
+
+  try {
+    if (isR2Configured()) {
+      const obj = await r2
+        .getObject({
+          Bucket: BUCKET,
+          Key: awsId,
+        })
+        .promise();
+      res.setHeader("Content-Type", obj.ContentType || "application/octet-stream");
+      res.setHeader("Cache-Control", "private, max-age=300");
+      return res.status(200).send(obj.Body);
+    }
+
+    const localPath = path.join(LOCAL_UPLOAD_DIR, awsId);
+    if (!fs.existsSync(localPath)) {
+      return res.status(404).json({ message: "File not found." });
+    }
+    return res.sendFile(localPath);
+  } catch (error) {
+    console.error("image-fetch-failed", error.code || error.name, error.message);
+    return res.status(500).json({ message: "Could not load file." });
+  }
+});
+
 router.delete("/delete", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user?.role)) {
