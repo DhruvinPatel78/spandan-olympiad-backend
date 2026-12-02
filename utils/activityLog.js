@@ -143,7 +143,11 @@ const displayValue = (value) => {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "object") {
-    if (value._id) return String(value.name || value.teamName || value._id);
+    if (value._id) {
+      return String(
+        value.name || value.teamName || value.sportName || value._id,
+      );
+    }
     try {
       return JSON.stringify(value);
     } catch {

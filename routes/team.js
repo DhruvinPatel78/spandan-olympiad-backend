@@ -1,6 +1,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const Team = require("../models/team");
+const Sport = require("../models/sport");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { resolveFileUrl } = require("../utils/r2");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
@@ -84,13 +85,24 @@ const normalizePlayers = (body = {}) => {
   ];
 };
 
-const TEAM_TYPES = new Set(["male", "female"]);
+const toObjectId = (value) => {
+  if (!value) return null;
+  if (value && typeof value === "object") {
+    const id = String(value.id || value._id || "").trim();
+    return mongoose.Types.ObjectId.isValid(id) ? id : null;
+  }
+  const id = String(value || "").trim();
+  return mongoose.Types.ObjectId.isValid(id) ? id : null;
+};
+
+const TEAM_TYPES = new Set(["male", "female", "mixed"]);
 
 const pickTeamFields = (body = {}) => ({
   teamName: String(body.teamName || "").trim(),
   teamType: String(body.teamType || "")
     .trim()
     .toLowerCase(),
+  sport: toObjectId(body.sport),
   sponsor: String(body.sponsor || "").trim(),
   region: String(body.region || "").trim(),
   council: String(body.council || "").trim(),
@@ -102,10 +114,11 @@ const pickTeamFields = (body = {}) => ({
   photo: normalizeFileRef(body.photo),
 });
 
-const validateTeam = (fields) => {
+const validateTeam = async (fields) => {
   if (
     !fields.teamName ||
     !fields.teamType ||
+    !fields.sport ||
     !fields.region ||
     !fields.council ||
     !fields.captain ||
@@ -115,7 +128,11 @@ const validateTeam = (fields) => {
     return "All required team fields must be provided.";
   }
   if (!TEAM_TYPES.has(fields.teamType)) {
-    return "Team type must be Male or Female.";
+    return "Team type must be Male, Female, or Mixed.";
+  }
+  const sport = await Sport.findById(fields.sport).select("sportName active");
+  if (!sport || sport.active === false) {
+    return "Selected sport was not found.";
   }
   if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)) {
     return "Enter a valid contact person number.";
@@ -127,11 +144,16 @@ const validateTeam = (fields) => {
 };
 
 const populatePlayers = (query) =>
-  query.populate({
-    path: "players",
-    select:
-      "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize gender region council photo aadharCard active",
-  });
+  query
+    .populate({
+      path: "sport",
+      select: "sportName active",
+    })
+    .populate({
+      path: "players",
+      select:
+        "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize gender region council photo aadharCard active",
+    });
 
 router.use(verifyToken());
 
@@ -147,6 +169,9 @@ router.get("/list", async (req, res) => {
     const filter = {};
     if (req.query.q) {
       const q = String(req.query.q).trim();
+      const matchingSports = await Sport.find({
+        sportName: new RegExp(q, "i"),
+      }).select("_id");
       filter.$or = [
         { teamName: new RegExp(q, "i") },
         { teamType: new RegExp(q, "i") },
@@ -156,6 +181,9 @@ router.get("/list", async (req, res) => {
         { captain: new RegExp(q, "i") },
         { viceCaptain: new RegExp(q, "i") },
         { contactPersonName: new RegExp(q, "i") },
+        ...(matchingSports.length
+          ? [{ sport: { $in: matchingSports.map((s) => s._id) } }]
+          : []),
       ];
     }
     const [total, data] = await Promise.all([
@@ -216,7 +244,7 @@ router.post("/add", async (req, res) => {
   }
   try {
     const fields = pickTeamFields(req.body);
-    const invalid = validateTeam(fields);
+    const invalid = await validateTeam(fields);
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
@@ -262,12 +290,15 @@ router.patch("/update/:id", async (req, res) => {
         req.body.players || req.body.playersText
           ? normalizePlayers(req.body)
           : row.players,
+      sport: Object.prototype.hasOwnProperty.call(req.body, "sport")
+        ? req.body.sport
+        : row.sport,
       photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
         ? req.body.photo
         : row.photo,
     };
     const fields = pickTeamFields(merged);
-    const invalid = validateTeam(fields);
+    const invalid = await validateTeam(fields);
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
