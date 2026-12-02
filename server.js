@@ -21,6 +21,12 @@ const cors = require("cors");
 const userRouter = require("./routes/user");
 const olympiadRouter = require("./routes/olympiad");
 const registrationRouter = require("./routes/registration");
+const playerRouter = require("./routes/player");
+const teamRouter = require("./routes/team");
+const sportRouter = require("./routes/sport");
+const eventRouter = require("./routes/event");
+const imageRouter = require("./routes/image");
+const activityLogRouter = require("./routes/activityLog");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -36,37 +42,61 @@ const logger = (req, res, next) => {
   next();
 };
 
+const normalizeOrigin = (value) => String(value || "").trim().replace(/\/+$/, "");
+
 const whitelist = [
   process.env.FRONTEND_URL,
   "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5174",
   "http://localhost:3000",
-].filter(Boolean);
+  "http://localhost:4173",
+]
+  .map(normalizeOrigin)
+  .filter(Boolean);
 
-const corsOptions = {
-  origin(origin, callback) {
-    if (!origin || whitelist.includes(origin)) {
-      callback(null, true);
-    } else {
+const isLocalDevOrigin = (origin = "") =>
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+
+const isRenderOrigin = (origin = "") =>
+  /^https:\/\/[\w.-]+\.onrender\.com$/i.test(origin);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      const normalized = normalizeOrigin(origin);
+      // Render health checks and non-browser calls omit the Origin header.
+      if (
+        !normalized ||
+        whitelist.includes(normalized) ||
+        isLocalDevOrigin(normalized) ||
+        isRenderOrigin(normalized)
+      ) {
+        callback(null, true);
+        return;
+      }
       callback(new Error("Not allowed by CORS"));
-    }
-  },
-};
-
-app.use(cors(corsOptions));
+    },
+  }),
+);
 app.use(logger);
 app.use(express.json({ limit: "2mb" }));
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.get("/health", (_req, res) => {
-  res.status(200).json({
-    ok: true,
-    service: "spandan-olympiad-backend",
-    env: appEnv || "local",
-  });
+  res.status(200).send("Hello..");
 });
 
 app.use("/user", userRouter);
 app.use("/olympiad", olympiadRouter);
 app.use("/registration", registrationRouter);
+app.use("/player", playerRouter);
+app.use("/team", teamRouter);
+app.use("/sport", sportRouter);
+app.use("/event", eventRouter);
+app.use("/image", imageRouter);
+app.use("/logs", activityLogRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);

@@ -1,14 +1,8 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/user");
 
-const WRITE_METHODS = ["POST", "DELETE", "PATCH", "PUT"];
-
-const verifyToken = (options = {}) => {
-  const methods = options.methods;
+const verifyToken = () => {
   return async (req, res, next) => {
-    if (methods && !methods.includes(req.method)) {
-      return next();
-    }
     const authHeader = req.headers.authorization;
     if (!authHeader) {
       req.error = { message: "no-token" };
@@ -25,7 +19,8 @@ const verifyToken = (options = {}) => {
         return next();
       }
       req.user = {
-        email: account.email,
+        userName: account.userName || "",
+        email: account.email || "",
         role: account.role,
         id: String(account._id || account.id),
         name: account.name,
@@ -51,13 +46,6 @@ const errorCheck = (req, res) => {
   return false;
 };
 
-const requireAuth = (req, res, next) => {
-  if (errorCheck(req, res)) {
-    return;
-  }
-  next();
-};
-
 const requireAdmin = (req, res, next) => {
   if (errorCheck(req, res)) {
     return;
@@ -71,7 +59,5 @@ const requireAdmin = (req, res, next) => {
 module.exports = {
   verifyToken,
   errorCheck,
-  requireAuth,
   requireAdmin,
-  WRITE_METHODS,
 };
