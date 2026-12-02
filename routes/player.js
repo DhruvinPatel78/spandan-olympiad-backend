@@ -122,6 +122,20 @@ const duplicateKeyMessage = (error) => {
 
 router.use(verifyToken());
 
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const queryList = (value) => {
+  const raw = Array.isArray(value) ? value : String(value || "").split(",");
+  return [
+    ...new Set(raw.map((item) => String(item).trim()).filter(Boolean)),
+  ];
+};
+
+const matchAny = (values) => ({
+  $in: values.map((value) => new RegExp(`^${escapeRegex(value)}$`, "i")),
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {
@@ -132,12 +146,14 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const filter = {};
-    if (req.query.region) {
-      filter.region = new RegExp(`^${String(req.query.region).trim()}$`, "i");
-    }
-    if (req.query.council) {
-      filter.council = new RegExp(`^${String(req.query.council).trim()}$`, "i");
-    }
+    const regions = queryList(req.query.region);
+    const councils = queryList(req.query.council);
+    const genders = queryList(req.query.gender);
+    const tShirtSizes = queryList(req.query.tShirtSize);
+    if (regions.length) filter.region = matchAny(regions);
+    if (councils.length) filter.council = matchAny(councils);
+    if (genders.length) filter.gender = matchAny(genders);
+    if (tShirtSizes.length) filter.tShirtSize = matchAny(tShirtSizes);
     if (req.query.q) {
       const q = String(req.query.q).trim();
       filter.$or = [
