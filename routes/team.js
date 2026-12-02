@@ -157,6 +157,20 @@ const populatePlayers = (query) =>
 
 router.use(verifyToken());
 
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const queryList = (value) => {
+  const raw = Array.isArray(value) ? value : String(value || "").split(",");
+  return [
+    ...new Set(raw.map((item) => String(item).trim()).filter(Boolean)),
+  ];
+};
+
+const matchAny = (values) => ({
+  $in: values.map((value) => new RegExp(`^${escapeRegex(value)}$`, "i")),
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {
@@ -167,6 +181,16 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const filter = {};
+    const regions = queryList(req.query.region);
+    const councils = queryList(req.query.council);
+    const teamTypes = queryList(req.query.teamType);
+    const sportIds = queryList(req.query.sport).filter((id) =>
+      mongoose.Types.ObjectId.isValid(id),
+    );
+    if (regions.length) filter.region = matchAny(regions);
+    if (councils.length) filter.council = matchAny(councils);
+    if (teamTypes.length) filter.teamType = matchAny(teamTypes);
+    if (sportIds.length) filter.sport = { $in: sportIds };
     if (req.query.q) {
       const q = String(req.query.q).trim();
       const matchingSports = await Sport.find({

@@ -157,6 +157,34 @@ const validateEvent = async (fields) => {
 
 router.use(verifyToken());
 
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const queryList = (value) => {
+  const raw = Array.isArray(value) ? value : String(value || "").split(",");
+  return [
+    ...new Set(raw.map((item) => String(item).trim()).filter(Boolean)),
+  ];
+};
+
+const matchAny = (values) => ({
+  $in: values.map((value) => new RegExp(`^${escapeRegex(value)}$`, "i")),
+});
+
+const statusClauses = (statuses) => {
+  const clauses = [];
+  if (statuses.includes("scheduled")) {
+    clauses.push({ eventStarted: { $ne: true }, eventEnd: { $ne: true } });
+  }
+  if (statuses.includes("started")) {
+    clauses.push({ eventStarted: true, eventEnd: { $ne: true } });
+  }
+  if (statuses.includes("ended")) {
+    clauses.push({ eventEnd: true });
+  }
+  return clauses;
+};
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {
@@ -167,6 +195,18 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const filter = {};
+    const eventTypes = queryList(req.query.eventType).map((value) =>
+      value.toLowerCase(),
+    );
+    const sportIds = queryList(req.query.sport || req.query.eventCategory).filter(
+      (id) => mongoose.Types.ObjectId.isValid(id),
+    );
+    const grounds = queryList(req.query.ground || req.query.eventGround);
+    const statuses = queryList(req.query.status).map((value) => value.toLowerCase());
+    if (eventTypes.length) filter.eventType = matchAny(eventTypes);
+    if (sportIds.length) filter.sport = { $in: sportIds };
+    if (grounds.length) filter.eventGround = matchAny(grounds);
+    const statusMatch = statusClauses(statuses);
     if (req.query.q) {
       const q = String(req.query.q).trim();
       filter.$or = [
@@ -175,12 +215,15 @@ router.get("/list", async (req, res) => {
         { eventType: new RegExp(q, "i") },
       ];
     }
-    if (req.query.eventType) {
-      filter.eventType = String(req.query.eventType).trim().toLowerCase();
-    }
-    const sportId = req.query.sport || req.query.eventCategory;
-    if (sportId && mongoose.Types.ObjectId.isValid(sportId)) {
-      filter.sport = sportId;
+    if (statusMatch.length === 1) {
+      Object.assign(filter, statusMatch[0]);
+    } else if (statusMatch.length > 1) {
+      const searchOr = filter.$or;
+      delete filter.$or;
+      filter.$and = [
+        ...(searchOr ? [{ $or: searchOr }] : []),
+        { $or: statusMatch },
+      ];
     }
 
     const [total, data] = await Promise.all([
