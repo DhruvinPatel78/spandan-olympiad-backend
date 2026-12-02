@@ -42,6 +42,8 @@ const logger = (req, res, next) => {
   next();
 };
 
+const normalizeOrigin = (value) => String(value || "").trim().replace(/\/+$/, "");
+
 const whitelist = [
   process.env.FRONTEND_URL,
   "http://localhost:5173",
@@ -50,22 +52,31 @@ const whitelist = [
   "http://127.0.0.1:5174",
   "http://localhost:3000",
   "http://localhost:4173",
-];
+]
+  .map(normalizeOrigin)
+  .filter(Boolean);
 
 const isLocalDevOrigin = (origin = "") =>
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 
+const isRenderOrigin = (origin = "") =>
+  /^https:\/\/[\w.-]+\.onrender\.com$/i.test(origin);
+
 app.use(
   cors({
     origin(origin, callback) {
-      console.log("========ORIGIN======", origin, "=======");
-      console.log("========WHITELIST======");
-      console.log(whitelist);
-      if (!origin || whitelist.includes(origin) || isLocalDevOrigin(origin)) {
+      const normalized = normalizeOrigin(origin);
+      // Render health checks and non-browser calls omit the Origin header.
+      if (
+        !normalized ||
+        whitelist.includes(normalized) ||
+        isLocalDevOrigin(normalized) ||
+        isRenderOrigin(normalized)
+      ) {
         callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
+        return;
       }
+      callback(new Error("Not allowed by CORS"));
     },
   }),
 );
