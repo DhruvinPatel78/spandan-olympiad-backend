@@ -1,4 +1,8 @@
+const mongoose = require("mongoose");
 const ActivityLog = require("../models/activityLog");
+const Team = require("../models/team");
+const Sport = require("../models/sport");
+const Player = require("../models/player");
 
 const STAFF_ROLES = new Set(["admin", "manager"]);
 
@@ -12,6 +16,16 @@ const SKIP_KEYS = new Set([
   "id",
   "_id",
 ]);
+
+const FILE_REF_FIELDS = new Set(["photo", "aadharCard"]);
+
+const LOOKUP_MODELS = {
+  team1: Team,
+  team2: Team,
+  winningTeam: Team,
+  sport: Sport,
+  players: Player,
+};
 
 const FIELD_LABELS = {
   firstName: "First name",
@@ -53,6 +67,9 @@ const FIELD_LABELS = {
   eventEnd: "Event ended",
   aadharNumber: "Aadhar number",
   dateOfBirth: "Date of birth",
+  familyId: "Family ID",
+  yskNo: "YSK no",
+  tShirtSize: "T-shirt size",
   gender: "Gender",
   bloodGroup: "Blood group",
   aadharCard: "Aadhar card",
@@ -60,6 +77,44 @@ const FIELD_LABELS = {
 
 const isStaffRole = (role) =>
   STAFF_ROLES.has(String(role || "").trim().toLowerCase());
+
+const isObjectIdLike = (value) => {
+  if (!value) return false;
+  if (value instanceof mongoose.Types.ObjectId) return true;
+  if (typeof value === "object" && value._bsontype === "ObjectId") return true;
+  return false;
+};
+
+const isPopulatedDoc = (value) =>
+  Boolean(
+    value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      !(value instanceof Date) &&
+      !isObjectIdLike(value) &&
+      (value._id || value.id),
+  );
+
+const isFileRef = (key, value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (FILE_REF_FIELDS.has(key)) return true;
+  const keys = Object.keys(value);
+  return (
+    keys.length > 0 &&
+    keys.every((k) => k === "url" || k === "name" || k === "awsId")
+  );
+};
+
+const stripUrlQuery = (url = "") => String(url || "").split("?")[0].trim();
+
+const fileRefIdentity = (value) => {
+  if (!value || typeof value !== "object") return "";
+  const awsId = String(value.awsId || "").trim();
+  if (awsId) return awsId;
+  const baseUrl = stripUrlQuery(value.url);
+  if (baseUrl) return baseUrl;
+  return String(value.name || "").trim();
+};
 
 const toPlain = (doc) => {
   if (!doc) return null;
@@ -87,12 +142,36 @@ const emptyValue = (value) =>
   value === "" ||
   (Array.isArray(value) && !value.length);
 
-const normalizeForCompare = (value) => {
+const refIdOf = (value) => {
+  if (emptyValue(value)) return "";
+  if (isObjectIdLike(value)) return String(value);
+  if (typeof value === "object") {
+    if (value._id) return String(value._id);
+    if (value.id) return String(value.id);
+  }
+  return String(value);
+};
+
+const normalizeForCompare = (field, value) => {
+  if (isFileRef(field, value)) {
+    return fileRefIdentity(value);
+  }
   if (emptyValue(value)) return "";
   if (typeof value === "boolean") return value ? "true" : "false";
   if (value instanceof Date) return value.toISOString();
+  if (isObjectIdLike(value)) return String(value);
+  if (Array.isArray(value)) {
+    return JSON.stringify(
+      value.map((item) => {
+        if (isPopulatedDoc(item) || isObjectIdLike(item)) {
+          return refIdOf(item);
+        }
+        return normalizeForCompare("", item);
+      }),
+    );
+  }
   if (typeof value === "object") {
-    if (value._id) return String(value._id);
+    if (value._id || value.id) return refIdOf(value);
     if (typeof value.toISOString === "function") {
       try {
         return value.toISOString();
@@ -111,7 +190,12 @@ const normalizeForCompare = (value) => {
 
 const flatten = (obj, prefix = "") => {
   const out = {};
-  if (obj == null || typeof obj !== "object" || obj instanceof Date) {
+  if (
+    obj == null ||
+    typeof obj !== "object" ||
+    obj instanceof Date ||
+    isObjectIdLike(obj)
+  ) {
     if (prefix) out[prefix] = obj;
     return out;
   }
@@ -123,6 +207,10 @@ const flatten = (obj, prefix = "") => {
     if (SKIP_KEYS.has(key)) return;
     const path = prefix ? `${prefix}.${key}` : key;
     const value = obj[key];
+    if (isFileRef(key, value) || isPopulatedDoc(value) || isObjectIdLike(value)) {
+      out[path] = value;
+      return;
+    }
     if (
       value &&
       typeof value === "object" &&
@@ -138,16 +226,71 @@ const flatten = (obj, prefix = "") => {
   return out;
 };
 
-const displayValue = (value) => {
+const docReadableName = (doc) => {
+  if (!doc || typeof doc !== "object") return "";
+  if (doc.teamName) return String(doc.teamName).trim();
+  if (doc.sportName) return String(doc.sportName).trim();
+  if (doc.eventName) return String(doc.eventName).trim();
+  if (doc.firstName || doc.lastName) {
+    return `${doc.firstName || ""} ${doc.lastName || ""}`.trim();
+  }
+  if (doc.name) return String(doc.name).trim();
+  if (doc.userName) return String(doc.userName).trim();
+  return "";
+};
+
+const lookupReadableName = async (Model, value) => {
+  if (!Model || emptyValue(value)) return null;
+  if (isPopulatedDoc(value)) {
+    const label = docReadableName(value);
+    if (label) return label;
+  }
+  const id = refIdOf(value);
+  if (!mongoose.Types.ObjectId.isValid(id)) return null;
+  try {
+    const doc = await Model.findById(id).lean();
+    return docReadableName(doc) || null;
+  } catch {
+    return null;
+  }
+};
+
+const displayValue = async (field, value) => {
+  if (isFileRef(field, value)) {
+    const identity = fileRefIdentity(value);
+    if (!identity) return "—";
+    return String(value.name || "").trim() || identity.split("/").pop() || "Uploaded";
+  }
   if (emptyValue(value)) return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) return formatDateTime(value) || value.toISOString();
+
+  const Model = LOOKUP_MODELS[field];
+  if (Array.isArray(value)) {
+    const labels = await Promise.all(
+      value.map(async (item) => {
+        if (Model) {
+          const found = await lookupReadableName(Model, item);
+          if (found) return found;
+        }
+        if (isPopulatedDoc(item)) {
+          return docReadableName(item) || refIdOf(item);
+        }
+        return String(item);
+      }),
+    );
+    return labels.filter(Boolean).join(", ") || "—";
+  }
+
+  if (Model) {
+    const found = await lookupReadableName(Model, value);
+    if (found) return found;
+  }
+
   if (typeof value === "object") {
-    if (value._id) {
-      return String(
-        value.name || value.teamName || value.sportName || value._id,
-      );
-    }
+    const readable = docReadableName(value);
+    if (readable) return readable;
+    if (value._id || value.id) return refIdOf(value);
     try {
       return JSON.stringify(value);
     } catch {
@@ -212,10 +355,11 @@ const buildSummary = ({
   return `${actor} updated ${target} at ${when}.`;
 };
 
-const buildChanges = (previous, next) => {
+const buildChanges = async (previous, next, { trackPassword = false } = {}) => {
   const prevPlain = toPlain(previous) || {};
   const nextPlain = toPlain(next) || {};
   const passwordChanged =
+    trackPassword &&
     Object.prototype.hasOwnProperty.call(nextPlain, "password") &&
     Boolean(nextPlain.password) &&
     nextPlain.password !== prevPlain.password;
@@ -224,14 +368,17 @@ const buildChanges = (previous, next) => {
   const keys = new Set([...Object.keys(prevFlat), ...Object.keys(nextFlat)]);
   const changes = [];
   for (const field of keys) {
-    if (normalizeForCompare(prevFlat[field]) === normalizeForCompare(nextFlat[field])) {
+    if (
+      normalizeForCompare(field, prevFlat[field]) ===
+      normalizeForCompare(field, nextFlat[field])
+    ) {
       continue;
     }
     changes.push({
       field,
       label: fieldLabel(field),
-      from: displayValue(prevFlat[field]),
-      to: displayValue(nextFlat[field]),
+      from: await displayValue(field, prevFlat[field]),
+      to: await displayValue(field, nextFlat[field]),
     });
   }
   if (passwordChanged) {
@@ -266,9 +413,17 @@ const writeLog = async ({
 
   const createdAt = new Date();
   const entityDoc = source || previous;
-  const changes =
-    action === "update" ? buildChanges(previous, next || entity) : [];
-  if (action === "update" && !changes.length) return null;
+  let changes = [];
+  if (action === "update") {
+    changes = await buildChanges(previous, next || entity, {
+      trackPassword: true,
+    });
+    if (!changes.length) return null;
+  } else if (action === "create") {
+    changes = await buildChanges({}, next || entity);
+  } else if (action === "delete") {
+    changes = await buildChanges(previous || entity, {});
+  }
 
   const snapshot = safeSnapshot(action === "delete" ? previous || entity : entityDoc);
   const entityId = getEntityId(entityDoc || previous);
