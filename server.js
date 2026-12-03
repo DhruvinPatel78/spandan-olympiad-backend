@@ -28,6 +28,7 @@ const accommodationRouter = require("./routes/accommodation");
 const eventRouter = require("./routes/event");
 const imageRouter = require("./routes/image");
 const activityLogRouter = require("./routes/activityLog");
+const dashboardRouter = require("./routes/dashboard");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -102,6 +103,7 @@ app.use("/accommodation", accommodationRouter);
 app.use("/event", eventRouter);
 app.use("/image", imageRouter);
 app.use("/logs", activityLogRouter);
+app.use("/dashboard", dashboardRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);
