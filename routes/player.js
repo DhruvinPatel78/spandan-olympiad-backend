@@ -29,7 +29,7 @@ const withFreshFileUrls = (player) => {
   return data;
 };
 
-const T_SHIRT_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
+const T_SHIRT_SIZES = Player.T_SHIRT_SIZES;
 const GENDERS = ["male", "female", "other"];
 
 const normalizeFileRef = (value) => {

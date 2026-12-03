@@ -1,5 +1,25 @@
 const mongoose = require("mongoose");
 
+const T_SHIRT_SIZES = [
+  "XS",
+  "S",
+  "M",
+  "L",
+  "XL",
+  "XXL",
+  "3XL",
+  "4XL",
+  "5XL",
+  "6XL",
+  "34",
+  "36",
+  "38",
+  "40",
+  "42",
+  "44",
+  "46",
+];
+
 const fileRefSchema = new mongoose.Schema(
   {
     url: { type: String, default: "" },
@@ -19,7 +39,7 @@ const playerSchema = new mongoose.Schema(
     yskNo: { type: String, default: "", trim: true },
     tShirtSize: {
       type: String,
-      enum: ["XS", "S", "M", "L", "XL", "XXL"],
+      enum: T_SHIRT_SIZES,
       default: "M",
     },
     gender: {
@@ -62,6 +82,7 @@ playerSchema.set("toJSON", {
 });
 
 const Player = mongoose.model("Player", playerSchema);
+Player.T_SHIRT_SIZES = T_SHIRT_SIZES;
 
 /**
  * Replaces the legacy full unique index on yskNo (which rejects more than one
