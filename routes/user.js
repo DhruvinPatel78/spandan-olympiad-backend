@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const User = require("../models/user");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { applyIdsFilter } = require("../utils/queryIds");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
@@ -154,6 +155,7 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
     const skip = (page - 1) * limit;
     const filter = {};
+    applyIdsFilter(filter, req.query);
     if (req.query.role || req.query.userType) {
       filter.role = String(req.query.role || req.query.userType).toLowerCase();
     } else if (String(req.query.staffOnly || "") === "true") {

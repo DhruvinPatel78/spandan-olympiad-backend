@@ -4,6 +4,7 @@ const Team = require("../models/team");
 const Sport = require("../models/sport");
 const Accommodation = require("../models/accommodation");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { applyIdsFilter } = require("../utils/queryIds");
 const { resolveFileUrl } = require("../utils/r2");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
@@ -211,6 +212,7 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const filter = {};
+    applyIdsFilter(filter, req.query);
     const regions = queryList(req.query.region);
     const councils = queryList(req.query.council);
     const teamTypes = queryList(req.query.teamType);
