@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const Player = require("../models/player");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { resolveFileUrl } = require("../utils/r2");
@@ -28,7 +29,7 @@ const withFreshFileUrls = (player) => {
   return data;
 };
 
-const T_SHIRT_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
+const T_SHIRT_SIZES = Player.T_SHIRT_SIZES;
 const GENDERS = ["male", "female", "other"];
 
 const normalizeFileRef = (value) => {
@@ -79,7 +80,6 @@ const validatePlayer = (fields) => {
     !fields.mobile ||
     !fields.dateOfBirth ||
     !fields.familyId ||
-    !fields.yskNo ||
     !fields.gender ||
     !fields.region ||
     !fields.council
@@ -92,7 +92,7 @@ const validatePlayer = (fields) => {
   if (!DIGITS_ONLY.test(fields.familyId)) {
     return "Family ID must contain numbers only.";
   }
-  if (!DIGITS_ONLY.test(fields.yskNo)) {
+  if (fields.yskNo && !DIGITS_ONLY.test(fields.yskNo)) {
     return "YSK number must contain numbers only.";
   }
   if (!T_SHIRT_SIZES.includes(fields.tShirtSize)) {
@@ -105,6 +105,7 @@ const validatePlayer = (fields) => {
 };
 
 const findUniqueConflict = async (fields, excludeId = null) => {
+  if (!fields.yskNo) return null;
   const filter = { yskNo: fields.yskNo };
   if (excludeId) {
     filter._id = { $ne: excludeId };
@@ -134,6 +135,35 @@ const queryList = (value) => {
 
 const matchAny = (values) => ({
   $in: values.map((value) => new RegExp(`^${escapeRegex(value)}$`, "i")),
+});
+
+router.get("/check-ysk", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  try {
+    const yskNo = String(req.query.yskNo || "").trim();
+    if (!yskNo) {
+      return res.status(200).json({ available: true });
+    }
+    if (!DIGITS_ONLY.test(yskNo)) {
+      return res
+        .status(400)
+        .json({ message: "YSK number must contain numbers only." });
+    }
+    const excludeId = mongoose.Types.ObjectId.isValid(req.query.excludeId)
+      ? req.query.excludeId
+      : null;
+    const conflict = await findUniqueConflict({ yskNo }, excludeId);
+    return res.status(200).json({
+      available: !conflict,
+      message: conflict || "",
+    });
+  } catch (error) {
+    console.error("player check-ysk failed", error);
+    return res.status(500).json({ message: "Could not check YSK number." });
+  }
 });
 
 router.get("/list", async (req, res) => {

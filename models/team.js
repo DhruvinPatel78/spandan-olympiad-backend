@@ -24,6 +24,13 @@ const teamSchema = new mongoose.Schema(
       ref: "Sport",
       default: null,
     },
+    hasAccommodation: { type: Boolean, default: false },
+    accommodation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Accommodation",
+      default: null,
+    },
+    accommodationNote: { type: String, default: "", trim: true },
     sponsor: { type: String, default: "", trim: true },
     region: { type: String, required: true, trim: true },
     council: { type: String, required: true, trim: true },

@@ -1,5 +1,25 @@
 const mongoose = require("mongoose");
 
+const T_SHIRT_SIZES = [
+  "XS",
+  "S",
+  "M",
+  "L",
+  "XL",
+  "XXL",
+  "3XL",
+  "4XL",
+  "5XL",
+  "6XL",
+  "34",
+  "36",
+  "38",
+  "40",
+  "42",
+  "44",
+  "46",
+];
+
 const fileRefSchema = new mongoose.Schema(
   {
     url: { type: String, default: "" },
@@ -16,10 +36,10 @@ const playerSchema = new mongoose.Schema(
     mobile: { type: String, required: true, trim: true },
     dateOfBirth: { type: String, required: true, trim: true },
     familyId: { type: String, required: true, trim: true },
-    yskNo: { type: String, required: true, trim: true, unique: true },
+    yskNo: { type: String, default: "", trim: true },
     tShirtSize: {
       type: String,
-      enum: ["XS", "S", "M", "L", "XL", "XXL"],
+      enum: T_SHIRT_SIZES,
       default: "M",
     },
     gender: {
@@ -40,6 +60,17 @@ const playerSchema = new mongoose.Schema(
 playerSchema.index({ mobile: 1 });
 playerSchema.index({ familyId: 1 });
 
+// YSK number is optional, but when provided it must be unique per player.
+const YSK_UNIQUE_INDEX = "yskNo_unique_partial";
+playerSchema.index(
+  { yskNo: 1 },
+  {
+    name: YSK_UNIQUE_INDEX,
+    unique: true,
+    partialFilterExpression: { yskNo: { $gt: "" } },
+  },
+);
+
 playerSchema.set("toJSON", {
   virtuals: true,
   transform(_doc, ret) {
@@ -50,4 +81,32 @@ playerSchema.set("toJSON", {
   },
 });
 
-module.exports = mongoose.model("Player", playerSchema);
+const Player = mongoose.model("Player", playerSchema);
+Player.T_SHIRT_SIZES = T_SHIRT_SIZES;
+
+/**
+ * Replaces the legacy full unique index on yskNo (which rejects more than one
+ * blank value) with the partial unique index defined above.
+ */
+Player.migrateYskIndex = async () => {
+  try {
+    const indexes = await Player.collection.indexes();
+    const legacy = indexes.find(
+      (index) =>
+        index.name !== YSK_UNIQUE_INDEX &&
+        index.unique &&
+        Object.keys(index.key || {}).length === 1 &&
+        index.key.yskNo === 1 &&
+        !index.partialFilterExpression,
+    );
+    if (legacy) {
+      await Player.collection.dropIndex(legacy.name);
+      console.log(`Dropped legacy YSK index ${legacy.name}`);
+    }
+    await Player.createIndexes();
+  } catch (error) {
+    console.error("YSK index migration failed:", error.message);
+  }
+};
+
+module.exports = Player;
