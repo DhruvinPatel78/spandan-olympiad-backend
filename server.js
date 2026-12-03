@@ -24,6 +24,7 @@ const registrationRouter = require("./routes/registration");
 const playerRouter = require("./routes/player");
 const teamRouter = require("./routes/team");
 const sportRouter = require("./routes/sport");
+const accommodationRouter = require("./routes/accommodation");
 const eventRouter = require("./routes/event");
 const imageRouter = require("./routes/image");
 const activityLogRouter = require("./routes/activityLog");
@@ -34,7 +35,10 @@ const PORT = process.env.PORT || 8090;
 mongoose.set("strictQuery", false);
 mongoose
   .connect(process.env.MONGO_URL)
-  .then(() => console.log("Connected to MongoDB"))
+  .then(async () => {
+    console.log("Connected to MongoDB");
+    await require("./models/player").migrateYskIndex();
+  })
   .catch((err) => console.error("MongoDB connection failed:", err.message));
 
 const logger = (req, res, next) => {
@@ -94,6 +98,7 @@ app.use("/registration", registrationRouter);
 app.use("/player", playerRouter);
 app.use("/team", teamRouter);
 app.use("/sport", sportRouter);
+app.use("/accommodation", accommodationRouter);
 app.use("/event", eventRouter);
 app.use("/image", imageRouter);
 app.use("/logs", activityLogRouter);
