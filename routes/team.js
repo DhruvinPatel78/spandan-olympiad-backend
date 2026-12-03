@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const Team = require("../models/team");
 const Sport = require("../models/sport");
+const Accommodation = require("../models/accommodation");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { resolveFileUrl } = require("../utils/r2");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
@@ -97,7 +98,21 @@ const toObjectId = (value) => {
 
 const TEAM_TYPES = new Set(["male", "female", "mixed"]);
 
-const pickTeamFields = (body = {}) => ({
+const toBoolean = (value) => value === true || value === "true";
+
+const pickTeamFields = (body = {}) => {
+  const hasAccommodation = toBoolean(body.hasAccommodation);
+  return {
+    ...pickBaseTeamFields(body),
+    hasAccommodation,
+    accommodation: hasAccommodation ? toObjectId(body.accommodation) : null,
+    accommodationNote: hasAccommodation
+      ? String(body.accommodationNote || "").trim()
+      : "",
+  };
+};
+
+const pickBaseTeamFields = (body = {}) => ({
   teamName: String(body.teamName || "").trim(),
   teamType: String(body.teamType || "")
     .trim()
@@ -137,6 +152,17 @@ const validateTeam = async (fields) => {
   if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)) {
     return "Enter a valid contact person number.";
   }
+  if (fields.hasAccommodation) {
+    if (!fields.accommodation) {
+      return "Select an accommodation.";
+    }
+    const accommodation = await Accommodation.findById(
+      fields.accommodation,
+    ).select("active");
+    if (!accommodation || accommodation.active === false) {
+      return "Selected accommodation was not found.";
+    }
+  }
   if (!fields.players.length) {
     return "Add at least one player.";
   }
@@ -148,6 +174,10 @@ const populatePlayers = (query) =>
     .populate({
       path: "sport",
       select: "sportName active",
+    })
+    .populate({
+      path: "accommodation",
+      select: "name address contactPersonName contactPersonNumber active",
     })
     .populate({
       path: "players",
@@ -317,6 +347,12 @@ router.patch("/update/:id", async (req, res) => {
       sport: Object.prototype.hasOwnProperty.call(req.body, "sport")
         ? req.body.sport
         : row.sport,
+      accommodation: Object.prototype.hasOwnProperty.call(
+        req.body,
+        "accommodation",
+      )
+        ? req.body.accommodation
+        : row.accommodation,
       photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
         ? req.body.photo
         : row.photo,

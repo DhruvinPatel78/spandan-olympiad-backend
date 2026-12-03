@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const ActivityLog = require("../models/activityLog");
 const Team = require("../models/team");
 const Sport = require("../models/sport");
+const Accommodation = require("../models/accommodation");
 const Player = require("../models/player");
 
 const STAFF_ROLES = new Set(["admin", "manager"]);
@@ -24,6 +25,7 @@ const LOOKUP_MODELS = {
   team2: Team,
   winningTeam: Team,
   sport: Sport,
+  accommodation: Accommodation,
   players: Player,
 };
 
@@ -53,10 +55,14 @@ const FIELD_LABELS = {
   photo: "Photo",
   sportName: "Sport name",
   grounds: "Grounds",
+  address: "Address",
+  hasAccommodation: "Accommodation needed",
+  accommodationNote: "Accommodation note",
   eventName: "Event name",
   eventStartDateTime: "Event start",
   eventType: "Event type",
   sport: "Sport",
+  accommodation: "Accommodation",
   team1: "Team 1",
   team2: "Team 2",
   eventGround: "Ground",
@@ -314,6 +320,7 @@ const getEntityLabel = (entityType, doc) => {
   }
   if (entityType === "team") return String(doc.teamName || "").trim();
   if (entityType === "sport") return String(doc.sportName || "").trim();
+  if (entityType === "accommodation") return String(doc.name || "").trim();
   if (entityType === "event") return String(doc.eventName || "").trim();
   return "";
 };
