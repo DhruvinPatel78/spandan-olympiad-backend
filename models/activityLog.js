@@ -23,7 +23,7 @@ const activityLogSchema = new mongoose.Schema({
   entityType: {
     type: String,
     required: true,
-    enum: ["user", "player", "team", "sport", "event"],
+    enum: ["user", "player", "team", "sport", "accommodation", "event"],
     index: true,
   },
   entityId: { type: String, default: "", index: true },
