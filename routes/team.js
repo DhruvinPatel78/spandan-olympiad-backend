@@ -418,6 +418,59 @@ router.patch("/update/:id", async (req, res) => {
   }
 });
 
+// Assign (or clear) a team's accommodation. Allowed for admins and managers,
+// and only touches the accommodation fields.
+router.patch("/accommodation/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  try {
+    const row = await Team.findById(req.params.id);
+    if (!row) {
+      return res.status(404).json({ message: "Team not found." });
+    }
+
+    const accommodationId = toObjectId(req.body?.accommodation);
+    const note = String(req.body?.accommodationNote || "").trim();
+
+    const previous = row.toObject();
+    if (accommodationId) {
+      const accommodation = await Accommodation.findById(accommodationId);
+      if (!accommodation || accommodation.active === false) {
+        return res
+          .status(400)
+          .json({ message: "Selected accommodation was not found." });
+      }
+      row.hasAccommodation = true;
+      row.accommodation = accommodationId;
+      row.accommodationNote = note;
+    } else {
+      row.hasAccommodation = false;
+      row.accommodation = null;
+      row.accommodationNote = "";
+    }
+    await row.save();
+
+    const populated = await populatePlayers(Team.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "team",
+      previous,
+      next: populated,
+      entity: populated,
+    });
+    return res.status(200).json({
+      message: accommodationId ? "Accommodation assigned." : "Accommodation removed.",
+      data: withFreshFileUrls(populated),
+    });
+  } catch (error) {
+    console.error("team accommodation failed", error);
+    return res.status(500).json({ message: "Could not update accommodation." });
+  }
+});
+
 router.delete("/delete", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (String(req.user.role).toLowerCase() !== "admin") {

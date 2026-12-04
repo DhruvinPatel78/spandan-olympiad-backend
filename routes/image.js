@@ -173,11 +173,22 @@ router.post(
   },
 );
 
+const MIME_BY_EXT = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+};
+
+// Streams a stored file through the API so the browser can download it. The
+// storage link is on another origin, so the page cannot read it directly
+// (CORS) and the browser ignores the `download` attribute on such links.
 router.get("/fetch", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user?.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
-  }
 
   const awsId = String(req.query?.awsId || "")
     .trim()
@@ -187,24 +198,32 @@ router.get("/fetch", async (req, res) => {
   }
 
   try {
+    let body;
+    let contentType;
+
     if (isR2Configured()) {
-      const obj = await r2
-        .getObject({
-          Bucket: BUCKET,
-          Key: awsId,
-        })
-        .promise();
-      res.setHeader("Content-Type", obj.ContentType || "application/octet-stream");
-      res.setHeader("Cache-Control", "private, max-age=300");
-      return res.status(200).send(obj.Body);
+      const object = await r2.getObject({ Bucket: BUCKET, Key: awsId }).promise();
+      body = object.Body;
+      contentType = object.ContentType;
+    } else {
+      const localPath = path.resolve(LOCAL_UPLOAD_DIR, awsId);
+      if (!localPath.startsWith(`${LOCAL_UPLOAD_DIR}${path.sep}`)) {
+        return res.status(400).json({ message: "Invalid file." });
+      }
+      body = await fs.promises.readFile(localPath);
     }
 
-    const localPath = path.join(LOCAL_UPLOAD_DIR, awsId);
-    if (!fs.existsSync(localPath)) {
+    const ext = path.extname(awsId).toLowerCase();
+    res.set({
+      "Content-Type":
+        contentType || MIME_BY_EXT[ext] || "application/octet-stream",
+      "Cache-Control": "private, max-age=300",
+    });
+    return res.status(200).send(body);
+  } catch (error) {
+    if (error.code === "NoSuchKey" || error.code === "ENOENT") {
       return res.status(404).json({ message: "File not found." });
     }
-    return res.sendFile(localPath);
-  } catch (error) {
     console.error("image-fetch-failed", error.code || error.name, error.message);
     return res.status(500).json({ message: "Could not load file." });
   }
