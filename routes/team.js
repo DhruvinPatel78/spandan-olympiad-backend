@@ -46,6 +46,34 @@ const withFreshPlayerUrls = (player) => {
   return data;
 };
 
+const playerDisplayName = (player) => {
+  if (!player || typeof player !== "object") return String(player || "");
+  return (
+    `${player.firstName || ""} ${player.lastName || ""}`.trim() ||
+    player.yskNo ||
+    "Player"
+  );
+};
+
+const sortPlayersByRole = (players = [], captain = "", viceCaptain = "") => {
+  const capTarget = String(captain || "").trim().toLowerCase();
+  const vcTarget = String(viceCaptain || "").trim().toLowerCase();
+  if (!capTarget && !vcTarget) return players;
+
+  const rankOf = (player) => {
+    if (!player || typeof player !== "object") return 2;
+    const name = playerDisplayName(player).toLowerCase();
+    if (capTarget && name === capTarget) return 0;
+    if (vcTarget && name === vcTarget) return 1;
+    return 2;
+  };
+
+  return players
+    .map((player, index) => ({ player, index, rank: rankOf(player) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.player);
+};
+
 const withFreshFileUrls = (team) => {
   const data = typeof team?.toJSON === "function" ? team.toJSON() : { ...team };
   if (data.photo?.awsId) {
@@ -55,12 +83,13 @@ const withFreshFileUrls = (team) => {
     };
   }
   if (Array.isArray(data.players)) {
-    data.players = data.players.map((player) => {
+    const mapped = data.players.map((player) => {
       if (player && typeof player === "object") {
         return withFreshPlayerUrls(player);
       }
       return player;
     });
+    data.players = sortPlayersByRole(mapped, data.captain, data.viceCaptain);
   }
   return data;
 };
