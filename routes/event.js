@@ -229,7 +229,11 @@ router.get("/list", async (req, res) => {
     const [total, data] = await Promise.all([
       Event.countDocuments(filter),
       populateEvent(
-        Event.find(filter).sort({ eventStartDateTime: 1 }).skip(skip).limit(limit),
+        // Earliest first; _id keeps the order stable for events at the same time.
+        Event.find(filter)
+          .sort({ eventStartDateTime: 1, _id: 1 })
+          .skip(skip)
+          .limit(limit),
       ),
     ]);
 
@@ -356,6 +360,12 @@ router.patch("/check-in/:id", async (req, res) => {
       return res.status(404).json({ message: "Event not found." });
     }
 
+    if (row.eventStarted || row.eventEnd) {
+      return res.status(400).json({
+        message: "Check-in is locked once the event has started.",
+      });
+    }
+
     const previous = row.toObject();
     const admin = isAdmin(req.user.role);
     const hasTeam1 = Object.prototype.hasOwnProperty.call(
@@ -431,6 +441,111 @@ router.patch("/check-in/:id", async (req, res) => {
   } catch (error) {
     console.error("event check-in failed", error);
     return res.status(500).json({ message: "Could not check in teams." });
+  }
+});
+
+// Start an event. Both teams must be checked in first.
+router.patch("/start/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  try {
+    const row = await Event.findById(req.params.id);
+    if (!row) {
+      return res.status(404).json({ message: "Event not found." });
+    }
+    if (row.eventEnd) {
+      return res.status(400).json({ message: "This event has already ended." });
+    }
+    if (row.eventStarted) {
+      return res.status(400).json({ message: "This event has already started." });
+    }
+    if (!row.isTeam1CheckedIn || !row.isTeam2CheckedIn) {
+      return res
+        .status(400)
+        .json({ message: "Both teams must be checked in to start the event." });
+    }
+
+    const previous = row.toObject();
+    row.eventStarted = true;
+    await row.save();
+
+    const populated = await populateEvent(Event.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "event",
+      previous,
+      next: populated,
+      entity: populated,
+    });
+    return res.status(200).json({
+      message: "Event started.",
+      data: withFreshEvent(populated),
+    });
+  } catch (error) {
+    console.error("event start failed", error);
+    return res.status(500).json({ message: "Could not start event." });
+  }
+});
+
+// End a started event and record the winning team.
+router.patch("/end/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  try {
+    const row = await Event.findById(req.params.id);
+    if (!row) {
+      return res.status(404).json({ message: "Event not found." });
+    }
+    if (row.eventEnd) {
+      return res.status(400).json({ message: "This event has already ended." });
+    }
+    if (!row.eventStarted) {
+      return res
+        .status(400)
+        .json({ message: "Start the event before ending it." });
+    }
+
+    const winningTeam = toObjectId(req.body?.winningTeam);
+    if (!winningTeam) {
+      return res
+        .status(400)
+        .json({ message: "Select a winning team before ending the event." });
+    }
+    if (
+      winningTeam !== String(row.team1) &&
+      winningTeam !== String(row.team2)
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Winning team must be Team 1 or Team 2." });
+    }
+
+    const previous = row.toObject();
+    row.eventEnd = true;
+    row.winningTeam = winningTeam;
+    await row.save();
+
+    const populated = await populateEvent(Event.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "event",
+      previous,
+      next: populated,
+      entity: populated,
+    });
+    return res.status(200).json({
+      message: "Event ended.",
+      data: withFreshEvent(populated),
+    });
+  } catch (error) {
+    console.error("event end failed", error);
+    return res.status(500).json({ message: "Could not end event." });
   }
 });
 
