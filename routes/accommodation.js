@@ -2,6 +2,7 @@ const express = require("express");
 const Accommodation = require("../models/accommodation");
 const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
@@ -52,6 +53,7 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const filter = {};
+    applyIdsFilter(filter, req.query.ids);
     if (req.query.q) {
       const q = new RegExp(escapeRegex(String(req.query.q).trim()), "i");
       filter.$or = [
