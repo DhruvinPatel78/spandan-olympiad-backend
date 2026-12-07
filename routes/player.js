@@ -1,6 +1,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const Player = require("../models/player");
+const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { resolveFileUrl } = require("../utils/r2");
@@ -202,11 +203,47 @@ router.get("/list", async (req, res) => {
       Player.countDocuments(filter),
       Player.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
     ]);
+    const players = data.map((row) => withFreshFileUrls(row));
+    const playerIds = data.map((row) => row._id);
+    const teamsByPlayer = new Map();
+    if (playerIds.length) {
+      const teams = await Team.find({
+        players: { $in: playerIds },
+        active: { $ne: false },
+      })
+        .select("teamName teamType region photo players sport")
+        .populate("sport", "sportName")
+        .lean();
+      for (const team of teams) {
+        const photo = team?.photo || {};
+        const summary = {
+          id: String(team?._id),
+          teamName: team?.teamName || "",
+          teamType: team?.teamType || "",
+          region: team?.region || "",
+          sportName: team?.sport?.sportName || "",
+          photo: photo.awsId
+            ? {
+                ...photo,
+                url: resolveFileUrl(photo.awsId) || photo.url || "",
+              }
+            : photo,
+        };
+        for (const playerId of team?.players || []) {
+          const key = String(playerId);
+          if (!teamsByPlayer.has(key)) teamsByPlayer.set(key, []);
+          teamsByPlayer.get(key).push(summary);
+        }
+      }
+    }
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => withFreshFileUrls(row)),
+      data: players.map((player) => ({
+        ...player,
+        teams: teamsByPlayer.get(String(player.id)) || [],
+      })),
     });
   } catch (error) {
     console.error("player list failed", error);
