@@ -24,6 +24,7 @@ router.get("/summary", async (req, res) => {
   if (!isStaff(req.user.role)) {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
+
   try {
     const admin = isAdmin(req.user.role);
     const [players, teams, events, accommodations, users, logs] = await Promise.all([
