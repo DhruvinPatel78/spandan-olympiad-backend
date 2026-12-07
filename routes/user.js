@@ -4,7 +4,7 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/user");
 const PasswordReset = require("../models/passwordReset");
 const { verifyToken, errorCheck } = require("../utils/auth");
-const { applyIdsFilter } = require("../utils/queryIds");
+const { applyIdsFilter } = require("../utils/idsFilter");
 const {
   OTP_LENGTH,
   OTP_TTL_MS,
@@ -648,7 +648,7 @@ router.get("/list", async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
     const skip = (page - 1) * limit;
     const filter = {};
-    applyIdsFilter(filter, req.query);
+    applyIdsFilter(filter, req.query.ids);
     if (req.query.role || req.query.userType) {
       filter.role = String(req.query.role || req.query.userType).toLowerCase();
     } else if (String(req.query.staffOnly || "") === "true") {
