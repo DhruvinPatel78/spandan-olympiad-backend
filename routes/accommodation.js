@@ -1,19 +1,30 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const Accommodation = require("../models/accommodation");
 const Team = require("../models/team");
+const Visitor = require("../models/visitor");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const {
+  isAdmin,
+  canManageAccommodation,
+} = require("../utils/roles");
+
+const countsByAccommodation = async (Model, ids = []) => {
+  if (!ids.length) return new Map();
+  const rows = await Model.aggregate([
+    { $match: { accommodation: { $in: ids } } },
+    { $group: { _id: "$accommodation", count: { $sum: 1 } } },
+  ]);
+  return new Map(
+    rows.map((row) => [String(row._id), Number(row.count) || 0]),
+  );
+};
 
 const router = express.Router();
 
 const PHONE_REGEX = /^(\+\d{1,3}[- ]?)?\d{10}$/;
-
-const isAdmin = (role) => String(role || "").toLowerCase() === "admin";
-const isStaff = (role) => {
-  const r = String(role || "").toLowerCase();
-  return r === "admin" || r === "manager";
-};
 
 const escapeRegex = (value) =>
   String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -45,8 +56,8 @@ router.use(verifyToken());
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -69,16 +80,28 @@ router.get("/list", async (req, res) => {
         : Accommodation.estimatedDocumentCount(),
       Accommodation.find(filter).sort({ name: 1 }).skip(skip).limit(limit).lean(),
     ]);
+    const accommodationIds = data
+      .map((row) => row._id)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const [teamCounts, visitorCounts] = await Promise.all([
+      countsByAccommodation(Team, accommodationIds),
+      countsByAccommodation(Visitor, accommodationIds),
+    ]);
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => ({
-        ...row,
-        id: String(row._id),
-        _id: undefined,
-        __v: undefined,
-      })),
+      data: data.map((row) => {
+        const id = String(row._id);
+        return {
+          ...row,
+          id,
+          teamCount: teamCounts.get(id) || 0,
+          visitorCount: visitorCounts.get(id) || 0,
+          _id: undefined,
+          __v: undefined,
+        };
+      }),
     });
   } catch (error) {
     console.error("accommodation list failed", error);
@@ -88,8 +111,8 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const data = await Accommodation.find({ active: true })
@@ -220,7 +243,23 @@ router.delete("/delete", async (req, res) => {
     const result = await Accommodation.deleteMany({ _id: { $in: ids } });
     await Team.updateMany(
       { accommodation: { $in: ids } },
-      { $set: { accommodation: null } },
+      {
+        $set: {
+          hasAccommodation: false,
+          accommodation: null,
+          accommodationNote: "",
+        },
+      },
+    );
+    await Visitor.updateMany(
+      { accommodation: { $in: ids } },
+      {
+        $set: {
+          hasAccommodation: false,
+          accommodation: null,
+          accommodationNote: "",
+        },
+      },
     );
     await recordActivityMany(req, "delete", "accommodation", rows);
     return res.status(200).json({

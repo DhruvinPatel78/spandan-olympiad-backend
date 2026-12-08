@@ -5,15 +5,16 @@ const Event = require("../models/event");
 const Accommodation = require("../models/accommodation");
 const User = require("../models/user");
 const ActivityLog = require("../models/activityLog");
+const Visitor = require("../models/visitor");
 const { verifyToken, errorCheck } = require("../utils/auth");
+const {
+  isAdmin,
+  isStaff,
+  canManageAccommodation,
+  canAccessDashboard,
+} = require("../utils/roles");
 
 const router = express.Router();
-
-const isAdmin = (role) => String(role || "").toLowerCase() === "admin";
-const isStaff = (role) => {
-  const r = String(role || "").toLowerCase();
-  return r === "admin" || r === "manager";
-};
 
 router.use(verifyToken());
 
@@ -21,22 +22,28 @@ router.use(verifyToken());
 // are returned as null.
 router.get("/summary", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canAccessDashboard(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
 
   try {
     const admin = isAdmin(req.user.role);
-    const [players, teams, events, accommodations, users, logs] = await Promise.all([
-      Player.estimatedDocumentCount(),
-      Team.estimatedDocumentCount(),
-      Event.estimatedDocumentCount(),
-      Accommodation.estimatedDocumentCount(),
-      User.estimatedDocumentCount(),
-      admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
-    ]);
+    const staff = isStaff(req.user.role);
+    const lodging = canManageAccommodation(req.user.role);
+    const [players, teams, events, accommodations, visitors, users, logs] =
+      await Promise.all([
+        staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
+        lodging ? Team.estimatedDocumentCount() : Promise.resolve(null),
+        staff ? Event.estimatedDocumentCount() : Promise.resolve(null),
+        lodging
+          ? Accommodation.estimatedDocumentCount()
+          : Promise.resolve(null),
+        lodging ? Visitor.estimatedDocumentCount() : Promise.resolve(null),
+        staff ? User.estimatedDocumentCount() : Promise.resolve(null),
+        admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
+      ]);
     return res.json({
-      data: { players, teams, events, accommodations, users, logs },
+      data: { players, teams, events, accommodations, visitors, users, logs },
     });
   } catch (error) {
     console.error("dashboard summary error", error);
