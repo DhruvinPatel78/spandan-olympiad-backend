@@ -48,6 +48,9 @@ const eventSchema = new mongoose.Schema(
 
 eventSchema.index({ eventStartDateTime: 1 });
 eventSchema.index({ eventType: 1, sport: 1 });
+eventSchema.index({ sport: 1, eventStartDateTime: 1 });
+eventSchema.index({ eventGround: 1 });
+eventSchema.index({ eventEnd: 1, eventStarted: 1 });
 
 eventSchema.set("toJSON", {
   virtuals: true,

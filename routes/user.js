@@ -655,7 +655,9 @@ router.get("/list", async (req, res) => {
       filter.role = { $in: STAFF_ROLES };
     }
     if (req.query.q) {
-      const q = String(req.query.q).trim();
+      const q = String(req.query.q)
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
         { name: new RegExp(q, "i") },
         { firstName: new RegExp(q, "i") },
@@ -667,8 +669,14 @@ router.get("/list", async (req, res) => {
       ];
     }
     const [total, data] = await Promise.all([
-      User.countDocuments(filter),
-      User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Object.keys(filter).length
+        ? User.countDocuments(filter)
+        : User.estimatedDocumentCount(),
+      User.find(filter)
+        .select("-password")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
     ]);
     return res.status(200).json({
       total,

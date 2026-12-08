@@ -1,6 +1,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const Player = require("../models/player");
+const Team = require("../models/team");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { resolveFileUrl } = require("../utils/r2");
@@ -14,7 +15,12 @@ const isStaff = (role) => {
 };
 
 const withFreshFileUrls = (player) => {
-  const data = typeof player?.toJSON === "function" ? player.toJSON() : { ...player };
+  const data =
+    typeof player?.toJSON === "function"
+      ? player.toJSON()
+      : { ...player, id: String(player?._id || player?.id || "") };
+  if (data._id) delete data._id;
+  if (data.__v !== undefined) delete data.__v;
   if (data.photo?.awsId) {
     data.photo = {
       ...data.photo,
@@ -187,7 +193,7 @@ router.get("/list", async (req, res) => {
     if (genders.length) filter.gender = matchAny(genders);
     if (tShirtSizes.length) filter.tShirtSize = matchAny(tShirtSizes);
     if (req.query.q) {
-      const q = String(req.query.q).trim();
+      const q = escapeRegex(String(req.query.q).trim());
       filter.$or = [
         { firstName: new RegExp(q, "i") },
         { lastName: new RegExp(q, "i") },
@@ -199,14 +205,58 @@ router.get("/list", async (req, res) => {
       ];
     }
     const [total, data] = await Promise.all([
-      Player.countDocuments(filter),
-      Player.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Object.keys(filter).length
+        ? Player.countDocuments(filter)
+        : Player.estimatedDocumentCount(),
+      // List payloads skip aadhar blobs; detail/edit still returns full docs.
+      Player.find(filter)
+        .select("-aadharCard")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
     ]);
+    const players = data.map((row) => withFreshFileUrls(row));
+    const playerIds = data.map((row) => row._id);
+    const teamsByPlayer = new Map();
+    if (playerIds.length) {
+      const teams = await Team.find({
+        players: { $in: playerIds },
+        active: { $ne: false },
+      })
+        .select("teamName teamType region photo players sport")
+        .populate("sport", "sportName")
+        .lean();
+      for (const team of teams) {
+        const photo = team?.photo || {};
+        const summary = {
+          id: String(team?._id),
+          teamName: team?.teamName || "",
+          teamType: team?.teamType || "",
+          region: team?.region || "",
+          sportName: team?.sport?.sportName || "",
+          photo: photo.awsId
+            ? {
+                ...photo,
+                url: resolveFileUrl(photo.awsId) || photo.url || "",
+              }
+            : photo,
+        };
+        for (const playerId of team?.players || []) {
+          const key = String(playerId);
+          if (!teamsByPlayer.has(key)) teamsByPlayer.set(key, []);
+          teamsByPlayer.get(key).push(summary);
+        }
+      }
+    }
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => withFreshFileUrls(row)),
+      data: players.map((player) => ({
+        ...player,
+        teams: teamsByPlayer.get(String(player.id)) || [],
+      })),
     });
   } catch (error) {
     console.error("player list failed", error);

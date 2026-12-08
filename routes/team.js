@@ -76,7 +76,26 @@ const sortPlayersByRole = (players = [], captain = "", viceCaptain = "") => {
 };
 
 const withFreshFileUrls = (team) => {
-  const data = typeof team?.toJSON === "function" ? team.toJSON() : { ...team };
+  const data =
+    typeof team?.toJSON === "function"
+      ? team.toJSON()
+      : { ...team, id: String(team?._id || team?.id || "") };
+  if (data._id) delete data._id;
+  if (data.__v !== undefined) delete data.__v;
+  if (data.sport && typeof data.sport === "object" && data.sport._id && !data.sport.id) {
+    data.sport = { ...data.sport, id: String(data.sport._id) };
+  }
+  if (
+    data.accommodation &&
+    typeof data.accommodation === "object" &&
+    data.accommodation._id &&
+    !data.accommodation.id
+  ) {
+    data.accommodation = {
+      ...data.accommodation,
+      id: String(data.accommodation._id),
+    };
+  }
   if (data.photo?.awsId) {
     data.photo = {
       ...data.photo,
@@ -85,7 +104,7 @@ const withFreshFileUrls = (team) => {
   }
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
-      if (player && typeof player === "object") {
+      if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
         return withFreshPlayerUrls(player);
       }
       return player;
@@ -199,7 +218,7 @@ const validateTeam = async (fields) => {
   return null;
 };
 
-const populatePlayers = (query) =>
+const populateTeamMeta = (query) =>
   query
     .populate({
       path: "sport",
@@ -208,12 +227,14 @@ const populatePlayers = (query) =>
     .populate({
       path: "accommodation",
       select: "name address contactPersonName contactPersonNumber active",
-    })
-    .populate({
-      path: "players",
-      select:
-        "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize gender region council photo aadharCard active",
     });
+
+const populatePlayers = (query) =>
+  populateTeamMeta(query).populate({
+    path: "players",
+    select:
+      "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize gender region council photo aadharCard active",
+  });
 
 router.use(verifyToken());
 
@@ -253,10 +274,12 @@ router.get("/list", async (req, res) => {
     if (teamTypes.length) filter.teamType = matchAny(teamTypes);
     if (sportIds.length) filter.sport = { $in: sportIds };
     if (req.query.q) {
-      const q = String(req.query.q).trim();
+      const q = escapeRegex(String(req.query.q).trim());
       const matchingSports = await Sport.find({
         sportName: new RegExp(q, "i"),
-      }).select("_id");
+      })
+        .select("_id")
+        .lean();
       filter.$or = [
         { teamName: new RegExp(q, "i") },
         { teamType: new RegExp(q, "i") },
@@ -271,11 +294,20 @@ router.get("/list", async (req, res) => {
           : []),
       ];
     }
+    // List UI only needs player count; export / detail pass includePlayers=1.
+    const includePlayers =
+      String(req.query.includePlayers || "") === "1" ||
+      String(req.query.includePlayers || "").toLowerCase() === "true";
+    const findQuery = Team.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
     const [total, data] = await Promise.all([
-      Team.countDocuments(filter),
-      populatePlayers(
-        Team.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
-      ),
+      Object.keys(filter).length
+        ? Team.countDocuments(filter)
+        : Team.estimatedDocumentCount(),
+      includePlayers ? populatePlayers(findQuery) : populateTeamMeta(findQuery),
     ]);
     return res.status(200).json({
       total,
@@ -295,10 +327,19 @@ router.get("/get-all-list", async (req, res) => {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
-    const data = await populatePlayers(
-      Team.find({ active: { $ne: false } }).sort({ teamName: 1 }),
+    // Picker/options only — never hydrate every team's full player roster.
+    const data = await Team.find({ active: { $ne: false } })
+      .select("teamName teamType region")
+      .sort({ teamName: 1 })
+      .lean();
+    return res.status(200).json(
+      data.map((row) => ({
+        id: String(row._id),
+        teamName: row.teamName,
+        teamType: row.teamType,
+        region: row.region,
+      })),
     );
-    return res.status(200).json(data.map((row) => withFreshFileUrls(row)));
   } catch (error) {
     console.error("team get-all-list failed", error);
     return res.status(500).json({ message: "Could not load teams." });

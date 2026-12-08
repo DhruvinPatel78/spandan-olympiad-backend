@@ -15,6 +15,7 @@ require("dotenv").config({ path: loadedEnv });
 console.log("APP_ENV =>", appEnv || "local", "| env file =>", path.basename(loadedEnv));
 
 const express = require("express");
+const compression = require("compression");
 const mongoose = require("mongoose");
 const cors = require("cors");
 
@@ -86,6 +87,7 @@ app.use(
   }),
 );
 app.use(logger);
+app.use(compression());
 app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 

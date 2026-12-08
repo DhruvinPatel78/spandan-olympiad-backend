@@ -45,7 +45,14 @@ const withFreshTeamUrls = (team) => {
 
 const withFreshEvent = (event) => {
   const data =
-    typeof event?.toJSON === "function" ? event.toJSON() : { ...event };
+    typeof event?.toJSON === "function"
+      ? event.toJSON()
+      : { ...event, id: String(event?._id || event?.id || "") };
+  if (data._id) delete data._id;
+  if (data.__v !== undefined) delete data.__v;
+  if (data.sport && typeof data.sport === "object" && data.sport._id && !data.sport.id) {
+    data.sport = { ...data.sport, id: String(data.sport._id) };
+  }
   if (data.team1 && typeof data.team1 === "object") {
     data.team1 = withFreshTeamUrls(data.team1);
   }
@@ -210,7 +217,7 @@ router.get("/list", async (req, res) => {
     if (grounds.length) filter.eventGround = matchAny(grounds);
     const statusMatch = statusClauses(statuses);
     if (req.query.q) {
-      const q = String(req.query.q).trim();
+      const q = escapeRegex(String(req.query.q).trim());
       filter.$or = [
         { eventName: new RegExp(q, "i") },
         { eventGround: new RegExp(q, "i") },
@@ -229,13 +236,16 @@ router.get("/list", async (req, res) => {
     }
 
     const [total, data] = await Promise.all([
-      Event.countDocuments(filter),
+      Object.keys(filter).length
+        ? Event.countDocuments(filter)
+        : Event.estimatedDocumentCount(),
       populateEvent(
         // Earliest first; _id keeps the order stable for events at the same time.
         Event.find(filter)
           .sort({ eventStartDateTime: 1, _id: 1 })
           .skip(skip)
-          .limit(limit),
+          .limit(limit)
+          .lean(),
       ),
     ]);
 
