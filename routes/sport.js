@@ -54,21 +54,30 @@ router.get("/list", async (req, res) => {
     const skip = (page - 1) * limit;
     const filter = {};
     if (req.query.q) {
-      const q = String(req.query.q).trim();
+      const q = String(req.query.q)
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
         { sportName: new RegExp(q, "i") },
         { grounds: new RegExp(q, "i") },
       ];
     }
     const [total, data] = await Promise.all([
-      Sport.countDocuments(filter),
-      Sport.find(filter).sort({ sportName: 1 }).skip(skip).limit(limit),
+      Object.keys(filter).length
+        ? Sport.countDocuments(filter)
+        : Sport.estimatedDocumentCount(),
+      Sport.find(filter).sort({ sportName: 1 }).skip(skip).limit(limit).lean(),
     ]);
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data,
+      data: data.map((row) => ({
+        ...row,
+        id: String(row._id),
+        _id: undefined,
+        __v: undefined,
+      })),
     });
   } catch (error) {
     console.error("sport list failed", error);
@@ -82,8 +91,18 @@ router.get("/get-all-list", async (req, res) => {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
-    const data = await Sport.find({ active: true }).sort({ sportName: 1 });
-    return res.status(200).json({ data });
+    const data = await Sport.find({ active: true })
+      .select("sportName grounds active")
+      .sort({ sportName: 1 })
+      .lean();
+    return res.status(200).json({
+      data: data.map((row) => ({
+        id: String(row._id),
+        sportName: row.sportName,
+        grounds: row.grounds || [],
+        active: row.active !== false,
+      })),
+    });
   } catch (error) {
     console.error("sport get-all-list failed", error);
     return res.status(500).json({ message: "Could not load sports." });

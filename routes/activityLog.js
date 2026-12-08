@@ -38,14 +38,25 @@ router.get("/list", async (req, res) => {
 
   try {
     const [data, total] = await Promise.all([
-      ActivityLog.find(query).sort({ createdAt: -1 }).skip(offset).limit(limit),
-      ActivityLog.countDocuments(query),
+      ActivityLog.find(query)
+        .sort({ createdAt: -1 })
+        .skip(offset)
+        .limit(limit)
+        .lean(),
+      Object.keys(query).length
+        ? ActivityLog.countDocuments(query)
+        : ActivityLog.estimatedDocumentCount(),
     ]);
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 0,
-      data,
+      data: data.map((row) => ({
+        ...row,
+        id: String(row._id),
+        _id: undefined,
+        __v: undefined,
+      })),
     });
   } catch (error) {
     console.error("activity log list failed", error);
