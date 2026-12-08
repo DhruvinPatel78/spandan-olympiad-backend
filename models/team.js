@@ -53,6 +53,10 @@ const teamSchema = new mongoose.Schema(
 
 teamSchema.index({ teamName: 1 });
 teamSchema.index({ region: 1, council: 1 });
+teamSchema.index({ createdAt: -1 });
+teamSchema.index({ sport: 1 });
+teamSchema.index({ teamType: 1 });
+teamSchema.index({ players: 1 });
 
 teamSchema.set("toJSON", {
   virtuals: true,

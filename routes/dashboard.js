@@ -28,12 +28,12 @@ router.get("/summary", async (req, res) => {
   try {
     const admin = isAdmin(req.user.role);
     const [players, teams, events, accommodations, users, logs] = await Promise.all([
-      Player.countDocuments({}),
-      Team.countDocuments({}),
-      Event.countDocuments({}),
-      Accommodation.countDocuments({}),
-      User.countDocuments({}),
-      admin ? ActivityLog.countDocuments({}) : Promise.resolve(null),
+      Player.estimatedDocumentCount(),
+      Team.estimatedDocumentCount(),
+      Event.estimatedDocumentCount(),
+      Accommodation.estimatedDocumentCount(),
+      User.estimatedDocumentCount(),
+      admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
     ]);
     return res.json({
       data: { players, teams, events, accommodations, users, logs },

@@ -17,6 +17,12 @@ const accommodationSchema = new mongoose.Schema(
 );
 
 accommodationSchema.index({ name: 1 }, { unique: true });
+accommodationSchema.index({
+  name: "text",
+  address: "text",
+  contactPersonName: "text",
+  contactPersonNumber: "text",
+});
 
 accommodationSchema.set("toJSON", {
   virtuals: true,

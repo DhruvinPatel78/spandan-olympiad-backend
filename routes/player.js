@@ -15,7 +15,12 @@ const isStaff = (role) => {
 };
 
 const withFreshFileUrls = (player) => {
-  const data = typeof player?.toJSON === "function" ? player.toJSON() : { ...player };
+  const data =
+    typeof player?.toJSON === "function"
+      ? player.toJSON()
+      : { ...player, id: String(player?._id || player?.id || "") };
+  if (data._id) delete data._id;
+  if (data.__v !== undefined) delete data.__v;
   if (data.photo?.awsId) {
     data.photo = {
       ...data.photo,
@@ -188,7 +193,7 @@ router.get("/list", async (req, res) => {
     if (genders.length) filter.gender = matchAny(genders);
     if (tShirtSizes.length) filter.tShirtSize = matchAny(tShirtSizes);
     if (req.query.q) {
-      const q = String(req.query.q).trim();
+      const q = escapeRegex(String(req.query.q).trim());
       filter.$or = [
         { firstName: new RegExp(q, "i") },
         { lastName: new RegExp(q, "i") },
@@ -200,8 +205,16 @@ router.get("/list", async (req, res) => {
       ];
     }
     const [total, data] = await Promise.all([
-      Player.countDocuments(filter),
-      Player.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Object.keys(filter).length
+        ? Player.countDocuments(filter)
+        : Player.estimatedDocumentCount(),
+      // List payloads skip aadhar blobs; detail/edit still returns full docs.
+      Player.find(filter)
+        .select("-aadharCard")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
     ]);
     const players = data.map((row) => withFreshFileUrls(row));
     const playerIds = data.map((row) => row._id);

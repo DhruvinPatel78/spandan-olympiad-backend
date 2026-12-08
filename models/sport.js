@@ -23,6 +23,7 @@ const sportSchema = new mongoose.Schema(
 );
 
 sportSchema.index({ sportName: 1 }, { unique: true });
+sportSchema.index({ sportName: "text", grounds: "text" });
 
 sportSchema.set("toJSON", {
   virtuals: true,

@@ -59,6 +59,10 @@ const playerSchema = new mongoose.Schema(
 
 playerSchema.index({ mobile: 1 });
 playerSchema.index({ familyId: 1 });
+playerSchema.index({ createdAt: -1 });
+playerSchema.index({ region: 1, council: 1 });
+playerSchema.index({ gender: 1 });
+playerSchema.index({ tShirtSize: 1 });
 
 // YSK number is optional, but when provided it must be unique per player.
 const YSK_UNIQUE_INDEX = "yskNo_unique_partial";

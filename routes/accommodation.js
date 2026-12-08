@@ -64,14 +64,21 @@ router.get("/list", async (req, res) => {
       ];
     }
     const [total, data] = await Promise.all([
-      Accommodation.countDocuments(filter),
-      Accommodation.find(filter).sort({ name: 1 }).skip(skip).limit(limit),
+      Object.keys(filter).length
+        ? Accommodation.countDocuments(filter)
+        : Accommodation.estimatedDocumentCount(),
+      Accommodation.find(filter).sort({ name: 1 }).skip(skip).limit(limit).lean(),
     ]);
     return res.status(200).json({
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data,
+      data: data.map((row) => ({
+        ...row,
+        id: String(row._id),
+        _id: undefined,
+        __v: undefined,
+      })),
     });
   } catch (error) {
     console.error("accommodation list failed", error);
@@ -85,8 +92,20 @@ router.get("/get-all-list", async (req, res) => {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
-    const data = await Accommodation.find({ active: true }).sort({ name: 1 });
-    return res.status(200).json({ data });
+    const data = await Accommodation.find({ active: true })
+      .select("name address contactPersonName contactPersonNumber active")
+      .sort({ name: 1 })
+      .lean();
+    return res.status(200).json({
+      data: data.map((row) => ({
+        id: String(row._id),
+        name: row.name,
+        address: row.address,
+        contactPersonName: row.contactPersonName,
+        contactPersonNumber: row.contactPersonNumber,
+        active: row.active !== false,
+      })),
+    });
   } catch (error) {
     console.error("accommodation get-all-list failed", error);
     return res.status(500).json({ message: "Could not load accommodations." });
