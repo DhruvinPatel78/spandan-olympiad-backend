@@ -7,13 +7,12 @@ const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { resolveFileUrl } = require("../utils/r2");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const {
+  isStaff,
+  canManageAccommodation,
+} = require("../utils/roles");
 
 const router = express.Router();
-
-const isStaff = (role) => {
-  const r = String(role || "").toLowerCase();
-  return r === "admin" || r === "manager";
-};
 
 const normalizeFileRef = (value) => {
   if (!value || typeof value !== "object") {
@@ -254,8 +253,8 @@ const matchAny = (values) => ({
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -323,8 +322,8 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     // Picker/options only — never hydrate every team's full player roster.
@@ -348,8 +347,8 @@ router.get("/get-all-list", async (req, res) => {
 
 router.get("/getInfo/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const row = await populatePlayers(Team.findById(req.params.id));
@@ -459,12 +458,11 @@ router.patch("/update/:id", async (req, res) => {
   }
 });
 
-// Assign (or clear) a team's accommodation. Allowed for admins and managers,
-// and only touches the accommodation fields.
+// Assign (or clear) a team's accommodation. Staff + accommodation managers.
 router.patch("/accommodation/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const row = await Team.findById(req.params.id);

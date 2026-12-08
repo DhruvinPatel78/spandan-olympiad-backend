@@ -22,9 +22,11 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
-const STAFF_ROLES = ["admin", "manager"];
-
-const isStaff = (role) => STAFF_ROLES.includes(String(role || "").toLowerCase());
+const {
+  PORTAL_USER_ROLES,
+  isStaff,
+  normalizeRole,
+} = require("../utils/roles");
 
 const signToken = (user) =>
   jwt.sign(
@@ -398,7 +400,7 @@ router.patch("/me", async (req, res) => {
       const role = String(body.role ?? body.userType ?? "")
         .trim()
         .toLowerCase();
-      if (!["participant", "admin", "manager"].includes(role)) {
+      if (!["participant", ...PORTAL_USER_ROLES].includes(role)) {
         return res.status(400).json({ message: "Invalid role." });
       }
       if (role !== "admin") {
@@ -652,7 +654,7 @@ router.get("/list", async (req, res) => {
     if (req.query.role || req.query.userType) {
       filter.role = String(req.query.role || req.query.userType).toLowerCase();
     } else if (String(req.query.staffOnly || "") === "true") {
-      filter.role = { $in: STAFF_ROLES };
+      filter.role = { $in: PORTAL_USER_ROLES };
     }
     if (req.query.q) {
       const q = String(req.query.q)
@@ -721,8 +723,11 @@ router.post("/add", async (req, res) => {
           "Username must be at least 3 characters (letters, numbers, ., _, -).",
       });
     }
-    if (!STAFF_ROLES.includes(userType)) {
-      return res.status(400).json({ message: "userType must be admin or manager." });
+    if (!PORTAL_USER_ROLES.includes(userType)) {
+      return res.status(400).json({
+        message:
+          "userType must be admin, manager, or accommodation_manager.",
+      });
     }
     if (password.length < 6) {
       return res.status(400).json({ message: "Password must be at least 6 characters." });
@@ -843,8 +848,8 @@ router.patch("/update/:id", async (req, res) => {
       user.email = nextEmail || undefined;
     }
     if (req.body.userType !== undefined || req.body.role !== undefined) {
-      const role = String(req.body.userType || req.body.role).trim().toLowerCase();
-      if (!["participant", "admin", "manager"].includes(role)) {
+      const role = normalizeRole(req.body.userType || req.body.role);
+      if (!["participant", ...PORTAL_USER_ROLES].includes(role)) {
         return res.status(400).json({ message: "Invalid role." });
       }
       user.role = role;
