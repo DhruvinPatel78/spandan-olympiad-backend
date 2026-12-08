@@ -4,8 +4,10 @@ const Team = require("../models/team");
 const Sport = require("../models/sport");
 const Accommodation = require("../models/accommodation");
 const Player = require("../models/player");
+const Visitor = require("../models/visitor");
 
-const STAFF_ROLES = new Set(["admin", "manager"]);
+const { canManageAccommodation } = require("./roles");
+const STAFF_ROLES = new Set(["admin", "manager", "accommodation_manager"]);
 
 const SKIP_KEYS = new Set([
   "password",
@@ -82,7 +84,8 @@ const FIELD_LABELS = {
 };
 
 const isStaffRole = (role) =>
-  STAFF_ROLES.has(String(role || "").trim().toLowerCase());
+  STAFF_ROLES.has(String(role || "").trim().toLowerCase()) ||
+  canManageAccommodation(role);
 
 const isObjectIdLike = (value) => {
   if (!value) return false;
@@ -322,6 +325,12 @@ const getEntityLabel = (entityType, doc) => {
   if (entityType === "sport") return String(doc.sportName || "").trim();
   if (entityType === "accommodation") return String(doc.name || "").trim();
   if (entityType === "event") return String(doc.eventName || "").trim();
+  if (entityType === "visitor") {
+    return (
+      String(doc.memberName || "").trim() ||
+      String(doc.registerId || "").trim()
+    );
+  }
   return "";
 };
 

@@ -2,14 +2,13 @@ const express = require("express");
 const Sport = require("../models/sport");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const {
+  isAdmin,
+  isStaff,
+  canManageAccommodation,
+} = require("../utils/roles");
 
 const router = express.Router();
-
-const isAdmin = (role) => String(role || "").toLowerCase() === "admin";
-const isStaff = (role) => {
-  const r = String(role || "").toLowerCase();
-  return r === "admin" || r === "manager";
-};
 
 const normalizeGrounds = (value) => {
   const source = Array.isArray(value)
@@ -45,8 +44,8 @@ router.use(verifyToken());
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -87,8 +86,8 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
   }
   try {
     const data = await Sport.find({ active: true })
