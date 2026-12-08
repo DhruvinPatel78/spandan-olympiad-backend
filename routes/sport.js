@@ -78,9 +78,8 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  const role = String(req.user.role || "").toLowerCase();
-  if (!isStaff(req.user.role) && role !== "scorer") {
-    return res.status(403).json({ message: "Access required." });
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
     const data = await Sport.find({ active: true }).sort({ sportName: 1 });

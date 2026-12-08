@@ -22,8 +22,7 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 
 const router = express.Router();
 
-const STAFF_ROLES = ["admin", "manager", "scorer"];
-const ASSIGNABLE_ROLES = ["admin", "manager", "scorer"];
+const STAFF_ROLES = ["admin", "manager"];
 
 const isStaff = (role) => STAFF_ROLES.includes(String(role || "").toLowerCase());
 
@@ -399,7 +398,7 @@ router.patch("/me", async (req, res) => {
       const role = String(body.role ?? body.userType ?? "")
         .trim()
         .toLowerCase();
-      if (!["participant", ...ASSIGNABLE_ROLES].includes(role)) {
+      if (!["participant", "admin", "manager"].includes(role)) {
         return res.status(400).json({ message: "Invalid role." });
       }
       if (role !== "admin") {
@@ -714,10 +713,8 @@ router.post("/add", async (req, res) => {
           "Username must be at least 3 characters (letters, numbers, ., _, -).",
       });
     }
-    if (!ASSIGNABLE_ROLES.includes(userType)) {
-      return res
-        .status(400)
-        .json({ message: "userType must be admin, manager, or scorer." });
+    if (!STAFF_ROLES.includes(userType)) {
+      return res.status(400).json({ message: "userType must be admin or manager." });
     }
     if (password.length < 6) {
       return res.status(400).json({ message: "Password must be at least 6 characters." });
@@ -839,7 +836,7 @@ router.patch("/update/:id", async (req, res) => {
     }
     if (req.body.userType !== undefined || req.body.role !== undefined) {
       const role = String(req.body.userType || req.body.role).trim().toLowerCase();
-      if (!["participant", ...ASSIGNABLE_ROLES].includes(role)) {
+      if (!["participant", "admin", "manager"].includes(role)) {
         return res.status(400).json({ message: "Invalid role." });
       }
       user.role = role;

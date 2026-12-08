@@ -5,7 +5,7 @@ const Sport = require("../models/sport");
 const Accommodation = require("../models/accommodation");
 const Player = require("../models/player");
 
-const STAFF_ROLES = new Set(["admin", "manager", "scorer"]);
+const STAFF_ROLES = new Set(["admin", "manager"]);
 
 const SKIP_KEYS = new Set([
   "password",
@@ -24,9 +24,6 @@ const LOOKUP_MODELS = {
   team1: Team,
   team2: Team,
   winningTeam: Team,
-  tossWinner: Team,
-  batFirst: Team,
-  manOfTheMatch: Player,
   sport: Sport,
   accommodation: Accommodation,
   players: Player,
@@ -72,15 +69,6 @@ const FIELD_LABELS = {
   isTeam1CheckedIn: "Team 1 checked in",
   isTeam2CheckedIn: "Team 2 checked in",
   eventStarted: "Event started",
-  team1Score: "Team 1 score",
-  team2Score: "Team 2 score",
-  sets: "Sets",
-  maxOvers: "Max overs",
-  tossWinner: "Toss winner",
-  electedTo: "Elected to",
-  batFirst: "Bat first",
-  manOfTheMatch: "Man of the Match",
-  cricket: "Cricket score",
   winningTeam: "Winning team",
   eventEnd: "Event ended",
   aadharNumber: "Aadhar number",
