@@ -42,6 +42,11 @@ const playerSchema = new mongoose.Schema(
       enum: T_SHIRT_SIZES,
       default: "M",
     },
+    tShirtQuantity: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
     gender: {
       type: String,
       enum: ["male", "female", "other"],

@@ -232,7 +232,7 @@ const populatePlayers = (query) =>
   populateTeamMeta(query).populate({
     path: "players",
     select:
-      "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize gender region council photo aadharCard active",
+      "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize tShirtQuantity gender region council photo aadharCard active",
   });
 
 router.use(verifyToken());

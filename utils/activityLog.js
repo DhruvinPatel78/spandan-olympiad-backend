@@ -78,6 +78,7 @@ const FIELD_LABELS = {
   familyId: "Family ID",
   yskNo: "YSK no",
   tShirtSize: "T-shirt size",
+  tShirtQuantity: "T-shirt Quantity",
   gender: "Gender",
   bloodGroup: "Blood group",
   aadharCard: "Aadhar card",
