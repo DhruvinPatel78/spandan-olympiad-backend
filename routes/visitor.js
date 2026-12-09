@@ -80,8 +80,14 @@ const normalizeNeedsAccommodation = (value) => {
   return text === "yes" || text === "y" || text === "true" || text === "1";
 };
 
+/** 00001 → 1, 000102 → 102, 000102-1 → 102-1 (keeps a lone 0). */
+const normalizeRegisterId = (value) =>
+  String(value || "")
+    .trim()
+    .replace(/^0+(?=\d)/, "");
+
 const pickVisitorFields = (body = {}) => {
-  const registerId = String(body.registerId || "").trim();
+  const registerId = normalizeRegisterId(body.registerId);
   const memberName = String(body.memberName || "").trim();
   const hasAccommodation = normalizeNeedsAccommodation(
     body.hasAccommodation !== undefined
