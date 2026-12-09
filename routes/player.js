@@ -58,6 +58,9 @@ const pickPlayerFields = (body = {}) => {
   const familyId = String(body.familyId || "").trim();
   const yskNo = String(body.yskNo || "").trim();
   const tShirtSize = String(body.tShirtSize || "M").trim().toUpperCase();
+  const rawCount = Number(body.tShirtQuantity);
+  const tShirtQuantity =
+    Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
   const gender = String(body.gender || "").trim().toLowerCase();
   const region = String(body.region || "").trim();
   const council = String(body.council || "").trim();
@@ -70,6 +73,7 @@ const pickPlayerFields = (body = {}) => {
     familyId,
     yskNo,
     tShirtSize,
+    tShirtQuantity,
     gender,
     region,
     council,
@@ -104,6 +108,13 @@ const validatePlayer = (fields) => {
   }
   if (!T_SHIRT_SIZES.includes(fields.tShirtSize)) {
     return "Invalid t-shirt size.";
+  }
+  if (
+    !Number.isFinite(fields.tShirtQuantity) ||
+    fields.tShirtQuantity < 1 ||
+    !Number.isInteger(fields.tShirtQuantity)
+  ) {
+    return "Number of t-shirts must be at least 1.";
   }
   if (!GENDERS.includes(fields.gender)) {
     return "Invalid gender.";
