@@ -137,16 +137,14 @@ router.post("/forgot-password/send-otp", async (req, res) => {
         .json({ message: "Username or mobile number is required." });
     }
 
-    // Same response whether or not the account exists, so this endpoint
-    // cannot be used to find out which usernames or numbers are registered.
-    const generic = {
-      message: "If the account exists, an OTP has been generated.",
-    };
-
     const user = await findUserByIdentifier(identifier);
+    if (!user) {
+      return res.status(404).json({
+        message: "No account found with this username or mobile number.",
+      });
+    }
     if (!canResetPassword(user)) {
-      console.log(`[forgot-password] no active account for "${identifier}"`);
-      return res.status(200).json(generic);
+      return res.status(403).json({ message: "Account is not active." });
     }
 
     const existing = await PasswordReset.findOne({ user: user._id });
@@ -176,14 +174,15 @@ router.post("/forgot-password/send-otp", async (req, res) => {
     try {
       await deliverOtp(user, otp);
     } catch (deliveryError) {
-      // Same response as success so this endpoint still cannot be used to
-      // find out which accounts exist. Drop the record so a retry isn't
-      // blocked by the resend cooldown.
+      // Drop the record so a retry isn't blocked by the resend cooldown.
       console.error("forgot-password OTP delivery failed", deliveryError.message);
       await PasswordReset.deleteOne({ user: user._id });
+      return res.status(502).json({
+        message: "Could not send the OTP right now. Please try again.",
+      });
     }
 
-    return res.status(200).json(generic);
+    return res.status(200).json({ message: "OTP has been sent." });
   } catch (error) {
     console.error("forgot-password send-otp failed", error);
     return res.status(500).json({ message: "Could not send OTP." });
