@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const visitorSchema = new mongoose.Schema(
   {
     registerId: { type: String, required: true, trim: true },
+    memberType: { type: String, default: "", trim: true },
     familyId: { type: String, default: "", trim: true },
     memberName: { type: String, required: true, trim: true },
     regionName: { type: String, default: "", trim: true },

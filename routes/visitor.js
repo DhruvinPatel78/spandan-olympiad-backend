@@ -86,6 +86,30 @@ const normalizeRegisterId = (value) =>
     .trim()
     .replace(/^0+(?=\d)/, "");
 
+const MEMBER_TYPES = ["SAMAJ", "MAHILASANGH", "YUVASANGH"];
+const MEMBER_TYPE_PREFIX = {
+  SAMAJ: "S",
+  MAHILASANGH: "M",
+  YUVASANGH: "Y",
+};
+
+const normalizeMemberType = (value) => {
+  const text = String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, "");
+  return MEMBER_TYPES.includes(text) ? text : "";
+};
+
+const withMemberTypePrefix = (registerId, memberType) => {
+  const id = String(registerId || "").trim();
+  const prefix = MEMBER_TYPE_PREFIX[memberType];
+  if (!id || !prefix) return id;
+  const head = `${prefix}-`;
+  if (id.toUpperCase().startsWith(head)) return id;
+  return `${head}${id}`;
+};
+
 const pickVisitorFields = (body = {}) => {
   const registerId = normalizeRegisterId(body.registerId);
   const memberName = String(body.memberName || "").trim();
@@ -96,6 +120,7 @@ const pickVisitorFields = (body = {}) => {
   );
   return {
     registerId,
+    memberType: normalizeMemberType(body.memberType),
     familyId: String(body.familyId || "").trim(),
     memberName,
     regionName: String(body.regionName || "").trim(),
@@ -346,6 +371,7 @@ router.get("/list", async (req, res) => {
       const q = new RegExp(escapeRegex(String(req.query.q).trim()), "i");
       filter.$or = [
         { registerId: q },
+        { memberType: q },
         { familyId: q },
         { memberName: q },
         { mobileNo: q },
@@ -498,6 +524,9 @@ router.post("/add", async (req, res) => {
     if (!fields.memberName) {
       return res.status(400).json({ message: "Member Name is required." });
     }
+    if (!fields.memberType) {
+      return res.status(400).json({ message: "Member Type is required." });
+    }
 
     const otherNames = parseOtherMemberNames(body);
     const assignment = await resolveAccommodationAssignment(
@@ -582,6 +611,10 @@ router.post("/bulk-import", async (req, res) => {
     if (!incoming.length) {
       return res.status(400).json({ message: "No visitor rows to import." });
     }
+    const memberType = normalizeMemberType(req.body?.memberType);
+    if (!memberType) {
+      return res.status(400).json({ message: "Member Type is required." });
+    }
 
     const seenInFile = new Set();
     const skippedRegisterIds = [];
@@ -589,6 +622,8 @@ router.post("/bulk-import", async (req, res) => {
 
     for (const row of incoming) {
       const fields = pickVisitorFields(row);
+      fields.memberType = memberType;
+      fields.registerId = withMemberTypePrefix(fields.registerId, memberType);
       if (!fields.registerId || !fields.memberName) {
         if (fields.registerId) skippedRegisterIds.push(fields.registerId);
         continue;
@@ -663,6 +698,7 @@ router.patch("/update/:id", async (req, res) => {
     const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
     const fields = pickVisitorFields({
       registerId: has("registerId") ? body.registerId : row.registerId,
+      memberType: has("memberType") ? body.memberType : row.memberType,
       familyId: has("familyId") ? body.familyId : row.familyId,
       memberName: has("memberName") ? body.memberName : row.memberName,
       regionName: has("regionName") ? body.regionName : row.regionName,
@@ -699,6 +735,9 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(400).json({
         message: "Register Id and Member Name are required.",
       });
+    }
+    if (!fields.memberType) {
+      return res.status(400).json({ message: "Member Type is required." });
     }
 
     Object.assign(row, fields);
