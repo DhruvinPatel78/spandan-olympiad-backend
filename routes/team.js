@@ -265,9 +265,7 @@ const validateTeam = async (fields) => {
     !fields.council ||
     !fields.captain ||
     !fields.contactPersonName ||
-    !fields.contactPersonNumber ||
-    !fields.coachName ||
-    !fields.coachNumber
+    !fields.contactPersonNumber
   ) {
     return "All required team fields must be provided.";
   }
@@ -291,10 +289,16 @@ const validateTeam = async (fields) => {
   ) {
     return "Manager t-shirt quantity must be at least 1.";
   }
-  if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.coachNumber)) {
+  if (
+    fields.coachNumber &&
+    !/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.coachNumber)
+  ) {
     return "Enter a valid coach number.";
   }
-  if (!Player.T_SHIRT_SIZES.includes(fields.coachTShirtSize)) {
+  if (
+    fields.coachTShirtSize &&
+    !Player.T_SHIRT_SIZES.includes(fields.coachTShirtSize)
+  ) {
     return "Invalid coach t-shirt size.";
   }
   if (
