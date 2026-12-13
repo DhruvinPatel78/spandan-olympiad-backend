@@ -43,8 +43,8 @@ const teamSchema = new mongoose.Schema(
     managerNumber: { type: String, default: "", trim: true },
     managerTShirtSize: {
       type: String,
-      enum: Player.T_SHIRT_SIZES,
-      default: "M",
+      enum: [...Player.T_SHIRT_SIZES, ""],
+      default: "",
     },
     managerTShirtQuantity: {
       type: Number,
