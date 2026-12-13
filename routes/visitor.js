@@ -182,6 +182,43 @@ const matchRegionName = (values) => ({
   $in: values.map((value) => new RegExp(escapeRegex(value), "i")),
 });
 
+/** Stored visitor dates are usually DD-MM-YYYY; also accept DD-MM-YY and ISO. */
+const dateFilterValues = (value) => {
+  const text = String(value || "").trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dmy = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+  let year;
+  let month;
+  let day;
+  if (iso) {
+    [, year, month, day] = iso;
+  } else if (dmy) {
+    day = dmy[1].padStart(2, "0");
+    month = dmy[2].padStart(2, "0");
+    year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+  } else {
+    return [];
+  }
+  const yy = year.slice(-2);
+  const dayNum = String(Number(day));
+  const monthNum = String(Number(month));
+  const variants = [
+    `${day}-${month}-${year}`,
+    `${day}-${month}-${yy}`,
+    `${dayNum}-${monthNum}-${year}`,
+    `${dayNum}-${monthNum}-${yy}`,
+    `${dayNum}-${month}-${year}`,
+    `${day}-${monthNum}-${year}`,
+    `${year}-${month}-${day}`,
+    `${day}/${month}/${year}`,
+    `${day}/${month}/${yy}`,
+    `${day}.${month}.${year}`,
+  ];
+  return [
+    ...new Set(variants),
+  ].map((item) => new RegExp(`^\\s*${escapeRegex(item)}\\s*$`, "i"));
+};
+
 const toIntOrNull = (expr) => ({
   $convert: { input: expr, to: "int", onError: null, onNull: null },
 });
@@ -354,6 +391,24 @@ const accommodationLookupStages = [
 
 router.use(verifyToken());
 
+router.get("/travel-modes", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const modes = await Visitor.distinct("modeOfTravel");
+    const data = modes
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    return res.status(200).json({ data });
+  } catch (error) {
+    console.error("visitor travel modes failed", error);
+    return res.status(500).json({ message: "Could not load travel modes." });
+  }
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!canManageAccommodation(req.user.role)) {
@@ -367,6 +422,18 @@ router.get("/list", async (req, res) => {
     applyIdsFilter(filter, req.query.ids);
     const regions = queryList(req.query.region);
     if (regions.length) filter.regionName = matchRegionName(regions);
+    const travelModes = queryList(req.query.modeOfTravel);
+    if (travelModes.length) {
+      filter.modeOfTravel = {
+        $in: travelModes.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
+    const arrivalDates = dateFilterValues(req.query.dateOfArrival);
+    if (arrivalDates.length) filter.dateOfArrival = { $in: arrivalDates };
+    const departureDates = dateFilterValues(req.query.dateOfDeparture);
+    if (departureDates.length) filter.dateOfDeparture = { $in: departureDates };
     if (req.query.q) {
       const q = new RegExp(escapeRegex(String(req.query.q).trim()), "i");
       filter.$or = [
