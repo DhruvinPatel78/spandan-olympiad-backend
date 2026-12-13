@@ -51,7 +51,10 @@ const withFreshPlayerUrls = (player) => {
 const playerDisplayName = (player) => {
   if (!player || typeof player !== "object") return String(player || "");
   return (
-    `${player.firstName || ""} ${player.lastName || ""}`.trim() ||
+    [player.firstName, player.middleName, player.lastName]
+      .map((part) => String(part || "").trim())
+      .filter(Boolean)
+      .join(" ") ||
     player.yskNo ||
     "Player"
   );
@@ -65,8 +68,11 @@ const sortPlayersByRole = (players = [], captain = "", viceCaptain = "") => {
   const rankOf = (player) => {
     if (!player || typeof player !== "object") return 2;
     const name = playerDisplayName(player).toLowerCase();
-    if (capTarget && name === capTarget) return 0;
-    if (vcTarget && name === vcTarget) return 1;
+    const legacyName = `${player.firstName || ""} ${player.lastName || ""}`
+      .trim()
+      .toLowerCase();
+    if (capTarget && (name === capTarget || legacyName === capTarget)) return 0;
+    if (vcTarget && (name === vcTarget || legacyName === vcTarget)) return 1;
     return 2;
   };
 
@@ -330,7 +336,7 @@ const populatePlayers = (query) =>
   populateTeamMeta(query).populate({
     path: "players",
     select:
-      "firstName lastName mobile dateOfBirth familyId yskNo tShirtSize tShirtQuantity gender region council photo aadharCard active",
+      "firstName middleName lastName mobile dateOfBirth familyId yskNo tShirtSize tShirtQuantity gender region council photo aadharCard active",
   });
 
 router.use(verifyToken());
