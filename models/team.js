@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const Player = require("./player");
 
 const fileRefSchema = new mongoose.Schema(
   {
@@ -38,6 +39,30 @@ const teamSchema = new mongoose.Schema(
     viceCaptain: { type: String, default: "", trim: true },
     contactPersonName: { type: String, required: true, trim: true },
     contactPersonNumber: { type: String, required: true, trim: true },
+    managerName: { type: String, default: "", trim: true },
+    managerNumber: { type: String, default: "", trim: true },
+    managerTShirtSize: {
+      type: String,
+      enum: Player.T_SHIRT_SIZES,
+      default: "M",
+    },
+    managerTShirtQuantity: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
+    coachName: { type: String, default: "", trim: true },
+    coachNumber: { type: String, default: "", trim: true },
+    coachTShirtSize: {
+      type: String,
+      enum: Player.T_SHIRT_SIZES,
+      default: "M",
+    },
+    coachTShirtQuantity: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
     players: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -68,4 +93,50 @@ teamSchema.set("toJSON", {
   },
 });
 
-module.exports = mongoose.model("Team", teamSchema);
+const Team = mongoose.model("Team", teamSchema);
+
+Team.migrateContactPersonToManager = async () => {
+  try {
+    const teams = await Team.collection
+      .find({
+        $or: [
+          { managerName: { $exists: false } },
+          { managerName: null },
+          { managerName: "" },
+          { managerNumber: { $exists: false } },
+          { managerNumber: null },
+          { managerNumber: "" },
+        ],
+      })
+      .project({
+        contactPersonName: 1,
+        contactPersonNumber: 1,
+        managerName: 1,
+        managerNumber: 1,
+      })
+      .toArray();
+
+    if (!teams.length) return;
+
+    await Team.collection.bulkWrite(
+      teams.map((team) => ({
+        updateOne: {
+          filter: { _id: team._id },
+          update: {
+            $set: {
+              managerName: String(team.managerName || team.contactPersonName || "").trim(),
+              managerNumber: String(
+                team.managerNumber || team.contactPersonNumber || "",
+              ).trim(),
+            },
+          },
+        },
+      })),
+    );
+    console.log(`Copied contact person to manager for ${teams.length} team(s)`);
+  } catch (error) {
+    console.error("Manager migration failed:", error.message);
+  }
+};
+
+module.exports = Team;

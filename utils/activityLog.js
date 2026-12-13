@@ -53,6 +53,7 @@ const FIELD_LABELS = {
   viceCaptain: "Vice captain",
   contactPersonName: "Contact person",
   contactPersonNumber: "Contact number",
+  contactNumber: "Contact number",
   players: "Players",
   photo: "Photo",
   sportName: "Sport name",
@@ -140,7 +141,21 @@ const getEntityId = (doc) => {
   return "";
 };
 
-const fieldLabel = (field) =>
+const TEAM_FIELD_LABELS = {
+  contactPersonName: "Manager",
+  contactPersonNumber: "Manager number",
+  managerName: "Manager",
+  managerNumber: "Manager number",
+  managerTShirtSize: "Manager T-shirt size",
+  managerTShirtQuantity: "Manager T-shirt Quantity",
+  coachName: "Coach",
+  coachNumber: "Coach number",
+  coachTShirtSize: "Coach T-shirt size",
+  coachTShirtQuantity: "Coach T-shirt Quantity",
+};
+
+const fieldLabel = (field, entityType) =>
+  (entityType === "team" && TEAM_FIELD_LABELS[field]) ||
   FIELD_LABELS[field] ||
   String(field || "")
     .replace(/[_.]/g, " ")
@@ -325,6 +340,7 @@ const getEntityLabel = (entityType, doc) => {
   if (entityType === "team") return String(doc.teamName || "").trim();
   if (entityType === "sport") return String(doc.sportName || "").trim();
   if (entityType === "accommodation") return String(doc.name || "").trim();
+  if (entityType === "sportsConvenor") return String(doc.name || "").trim();
   if (entityType === "event") return String(doc.eventName || "").trim();
   if (entityType === "visitor") {
     return (
@@ -372,7 +388,11 @@ const buildSummary = ({
   return `${actor} updated ${target} at ${when}.`;
 };
 
-const buildChanges = async (previous, next, { trackPassword = false } = {}) => {
+const buildChanges = async (
+  previous,
+  next,
+  { trackPassword = false, entityType = "" } = {},
+) => {
   const prevPlain = toPlain(previous) || {};
   const nextPlain = toPlain(next) || {};
   const passwordChanged =
@@ -386,6 +406,12 @@ const buildChanges = async (previous, next, { trackPassword = false } = {}) => {
   const changes = [];
   for (const field of keys) {
     if (
+      entityType === "team" &&
+      (field === "contactPersonName" || field === "contactPersonNumber")
+    ) {
+      continue;
+    }
+    if (
       normalizeForCompare(field, prevFlat[field]) ===
       normalizeForCompare(field, nextFlat[field])
     ) {
@@ -393,7 +419,7 @@ const buildChanges = async (previous, next, { trackPassword = false } = {}) => {
     }
     changes.push({
       field,
-      label: fieldLabel(field),
+      label: fieldLabel(field, entityType),
       from: await displayValue(field, prevFlat[field]),
       to: await displayValue(field, nextFlat[field]),
     });
@@ -434,12 +460,13 @@ const writeLog = async ({
   if (action === "update") {
     changes = await buildChanges(previous, next || entity, {
       trackPassword: true,
+      entityType,
     });
     if (!changes.length) return null;
   } else if (action === "create") {
-    changes = await buildChanges({}, next || entity);
+    changes = await buildChanges({}, next || entity, { entityType });
   } else if (action === "delete") {
-    changes = await buildChanges(previous || entity, {});
+    changes = await buildChanges(previous || entity, {}, { entityType });
   }
 
   const snapshot = safeSnapshot(action === "delete" ? previous || entity : entityDoc);
