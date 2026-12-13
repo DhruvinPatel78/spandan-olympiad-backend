@@ -6,6 +6,7 @@ const Accommodation = require("../models/accommodation");
 const User = require("../models/user");
 const ActivityLog = require("../models/activityLog");
 const Visitor = require("../models/visitor");
+const SportsConvenor = require("../models/sportsConvenor");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const {
   isAdmin,
@@ -30,20 +31,38 @@ router.get("/summary", async (req, res) => {
     const admin = isAdmin(req.user.role);
     const staff = isStaff(req.user.role);
     const lodging = canManageAccommodation(req.user.role);
-    const [players, teams, events, accommodations, visitors, users, logs] =
-      await Promise.all([
-        staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
-        lodging ? Team.estimatedDocumentCount() : Promise.resolve(null),
-        staff ? Event.estimatedDocumentCount() : Promise.resolve(null),
-        lodging
-          ? Accommodation.estimatedDocumentCount()
-          : Promise.resolve(null),
-        lodging ? Visitor.estimatedDocumentCount() : Promise.resolve(null),
-        staff ? User.estimatedDocumentCount() : Promise.resolve(null),
-        admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
-      ]);
+    const [
+      players,
+      teams,
+      events,
+      accommodations,
+      visitors,
+      users,
+      logs,
+      sportsConvenors,
+    ] = await Promise.all([
+      staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
+      lodging ? Team.estimatedDocumentCount() : Promise.resolve(null),
+      staff ? Event.estimatedDocumentCount() : Promise.resolve(null),
+      lodging
+        ? Accommodation.estimatedDocumentCount()
+        : Promise.resolve(null),
+      lodging ? Visitor.estimatedDocumentCount() : Promise.resolve(null),
+      staff ? User.estimatedDocumentCount() : Promise.resolve(null),
+      admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
+      staff ? SportsConvenor.estimatedDocumentCount() : Promise.resolve(null),
+    ]);
     return res.json({
-      data: { players, teams, events, accommodations, visitors, users, logs },
+      data: {
+        players,
+        teams,
+        events,
+        accommodations,
+        visitors,
+        users,
+        logs,
+        sportsConvenors,
+      },
     });
   } catch (error) {
     console.error("dashboard summary error", error);

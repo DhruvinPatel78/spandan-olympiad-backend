@@ -86,6 +86,30 @@ const normalizeRegisterId = (value) =>
     .trim()
     .replace(/^0+(?=\d)/, "");
 
+const MEMBER_TYPES = ["SAMAJ", "MAHILASANGH", "YUVASANGH"];
+const MEMBER_TYPE_PREFIX = {
+  SAMAJ: "S",
+  MAHILASANGH: "M",
+  YUVASANGH: "Y",
+};
+
+const normalizeMemberType = (value) => {
+  const text = String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, "");
+  return MEMBER_TYPES.includes(text) ? text : "";
+};
+
+const withMemberTypePrefix = (registerId, memberType) => {
+  const id = String(registerId || "").trim();
+  const prefix = MEMBER_TYPE_PREFIX[memberType];
+  if (!id || !prefix) return id;
+  const head = `${prefix}-`;
+  if (id.toUpperCase().startsWith(head)) return id;
+  return `${head}${id}`;
+};
+
 const pickVisitorFields = (body = {}) => {
   const registerId = normalizeRegisterId(body.registerId);
   const memberName = String(body.memberName || "").trim();
@@ -96,6 +120,7 @@ const pickVisitorFields = (body = {}) => {
   );
   return {
     registerId,
+    memberType: normalizeMemberType(body.memberType),
     familyId: String(body.familyId || "").trim(),
     memberName,
     regionName: String(body.regionName || "").trim(),
@@ -156,6 +181,43 @@ const queryList = (value) => {
 const matchRegionName = (values) => ({
   $in: values.map((value) => new RegExp(escapeRegex(value), "i")),
 });
+
+/** Stored visitor dates are usually DD-MM-YYYY; also accept DD-MM-YY and ISO. */
+const dateFilterValues = (value) => {
+  const text = String(value || "").trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dmy = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+  let year;
+  let month;
+  let day;
+  if (iso) {
+    [, year, month, day] = iso;
+  } else if (dmy) {
+    day = dmy[1].padStart(2, "0");
+    month = dmy[2].padStart(2, "0");
+    year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+  } else {
+    return [];
+  }
+  const yy = year.slice(-2);
+  const dayNum = String(Number(day));
+  const monthNum = String(Number(month));
+  const variants = [
+    `${day}-${month}-${year}`,
+    `${day}-${month}-${yy}`,
+    `${dayNum}-${monthNum}-${year}`,
+    `${dayNum}-${monthNum}-${yy}`,
+    `${dayNum}-${month}-${year}`,
+    `${day}-${monthNum}-${year}`,
+    `${year}-${month}-${day}`,
+    `${day}/${month}/${year}`,
+    `${day}/${month}/${yy}`,
+    `${day}.${month}.${year}`,
+  ];
+  return [
+    ...new Set(variants),
+  ].map((item) => new RegExp(`^\\s*${escapeRegex(item)}\\s*$`, "i"));
+};
 
 const toIntOrNull = (expr) => ({
   $convert: { input: expr, to: "int", onError: null, onNull: null },
@@ -329,6 +391,24 @@ const accommodationLookupStages = [
 
 router.use(verifyToken());
 
+router.get("/travel-modes", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const modes = await Visitor.distinct("modeOfTravel");
+    const data = modes
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    return res.status(200).json({ data });
+  } catch (error) {
+    console.error("visitor travel modes failed", error);
+    return res.status(500).json({ message: "Could not load travel modes." });
+  }
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!canManageAccommodation(req.user.role)) {
@@ -342,10 +422,23 @@ router.get("/list", async (req, res) => {
     applyIdsFilter(filter, req.query.ids);
     const regions = queryList(req.query.region);
     if (regions.length) filter.regionName = matchRegionName(regions);
+    const travelModes = queryList(req.query.modeOfTravel);
+    if (travelModes.length) {
+      filter.modeOfTravel = {
+        $in: travelModes.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
+    const arrivalDates = dateFilterValues(req.query.dateOfArrival);
+    if (arrivalDates.length) filter.dateOfArrival = { $in: arrivalDates };
+    const departureDates = dateFilterValues(req.query.dateOfDeparture);
+    if (departureDates.length) filter.dateOfDeparture = { $in: departureDates };
     if (req.query.q) {
       const q = new RegExp(escapeRegex(String(req.query.q).trim()), "i");
       filter.$or = [
         { registerId: q },
+        { memberType: q },
         { familyId: q },
         { memberName: q },
         { mobileNo: q },
@@ -498,6 +591,9 @@ router.post("/add", async (req, res) => {
     if (!fields.memberName) {
       return res.status(400).json({ message: "Member Name is required." });
     }
+    if (!fields.memberType) {
+      return res.status(400).json({ message: "Member Type is required." });
+    }
 
     const otherNames = parseOtherMemberNames(body);
     const assignment = await resolveAccommodationAssignment(
@@ -582,6 +678,10 @@ router.post("/bulk-import", async (req, res) => {
     if (!incoming.length) {
       return res.status(400).json({ message: "No visitor rows to import." });
     }
+    const memberType = normalizeMemberType(req.body?.memberType);
+    if (!memberType) {
+      return res.status(400).json({ message: "Member Type is required." });
+    }
 
     const seenInFile = new Set();
     const skippedRegisterIds = [];
@@ -589,6 +689,8 @@ router.post("/bulk-import", async (req, res) => {
 
     for (const row of incoming) {
       const fields = pickVisitorFields(row);
+      fields.memberType = memberType;
+      fields.registerId = withMemberTypePrefix(fields.registerId, memberType);
       if (!fields.registerId || !fields.memberName) {
         if (fields.registerId) skippedRegisterIds.push(fields.registerId);
         continue;
@@ -663,6 +765,7 @@ router.patch("/update/:id", async (req, res) => {
     const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
     const fields = pickVisitorFields({
       registerId: has("registerId") ? body.registerId : row.registerId,
+      memberType: has("memberType") ? body.memberType : row.memberType,
       familyId: has("familyId") ? body.familyId : row.familyId,
       memberName: has("memberName") ? body.memberName : row.memberName,
       regionName: has("regionName") ? body.regionName : row.regionName,
@@ -699,6 +802,9 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(400).json({
         message: "Register Id and Member Name are required.",
       });
+    }
+    if (!fields.memberType) {
+      return res.status(400).json({ message: "Member Type is required." });
     }
 
     Object.assign(row, fields);

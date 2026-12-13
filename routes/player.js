@@ -215,17 +215,21 @@ router.get("/list", async (req, res) => {
         { council: new RegExp(q, "i") },
       ];
     }
+    const includeAadhaar =
+      String(req?.query?.includeAadhaar || "") === "1" ||
+      String(req?.query?.includeAadhaar || "").toLowerCase() === "true";
+    const playerQuery = Player.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
+    // List payloads skip aadhaar. Detail and edit pass includeAadhaar=1.
+    if (!includeAadhaar) playerQuery.select("-aadharCard");
     const [total, data] = await Promise.all([
       Object.keys(filter).length
         ? Player.countDocuments(filter)
         : Player.estimatedDocumentCount(),
-      // List payloads skip aadhar blobs; detail/edit still returns full docs.
-      Player.find(filter)
-        .select("-aadharCard")
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+      playerQuery,
     ]);
     const players = data.map((row) => withFreshFileUrls(row));
     const playerIds = data.map((row) => row._id);

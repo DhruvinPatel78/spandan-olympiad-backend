@@ -1,8 +1,10 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const Team = require("../models/team");
+const Player = require("../models/player");
 const Sport = require("../models/sport");
 const Accommodation = require("../models/accommodation");
+const SportsConvenor = require("../models/sportsConvenor");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { resolveFileUrl } = require("../utils/r2");
@@ -74,6 +76,40 @@ const sortPlayersByRole = (players = [], captain = "", viceCaptain = "") => {
     .map((entry) => entry.player);
 };
 
+const attachRegionConvenors = async (teams) => {
+  const rows = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
+  const regions = [
+    ...new Set(
+      rows
+        .map((team) => String(team.region || "").trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
+  const byRegion = new Map();
+  if (regions.length) {
+    const convenors = await SportsConvenor.find({
+      region: { $in: regions },
+      active: { $ne: false },
+    })
+      .select("name contactNumber region")
+      .sort({ name: 1 })
+      .lean();
+    convenors.forEach((item) => {
+      const key = String(item.region || "").trim().toUpperCase();
+      if (!byRegion.has(key)) byRegion.set(key, []);
+      byRegion.get(key).push({
+        name: String(item.name || "").trim(),
+        contactNumber: String(item.contactNumber || "").trim(),
+      });
+    });
+  }
+  rows.forEach((team) => {
+    const key = String(team.region || "").trim().toUpperCase();
+    team.sportsConvenors = byRegion.get(key) || [];
+  });
+  return teams;
+};
+
 const withFreshFileUrls = (team) => {
   const data =
     typeof team?.toJSON === "function"
@@ -101,6 +137,23 @@ const withFreshFileUrls = (team) => {
       url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
     };
   }
+  const managerName = String(data.managerName || data.contactPersonName || "").trim();
+  const managerNumber = String(
+    data.managerNumber || data.contactPersonNumber || "",
+  ).trim();
+  data.managerName = managerName;
+  data.managerNumber = managerNumber;
+  data.contactPersonName = String(data.contactPersonName || managerName).trim();
+  data.contactPersonNumber = String(
+    data.contactPersonNumber || managerNumber,
+  ).trim();
+  data.coachName = String(data.coachName || "").trim();
+  data.coachNumber = String(data.coachNumber || "").trim();
+  data.coachTShirtSize = String(data.coachTShirtSize || "M").trim() || "M";
+  data.coachTShirtQuantity = Math.max(
+    1,
+    Math.floor(Number(data.coachTShirtQuantity) || 1),
+  );
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
       if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
@@ -171,8 +224,28 @@ const pickBaseTeamFields = (body = {}) => ({
   council: String(body.council || "").trim(),
   captain: String(body.captain || "").trim(),
   viceCaptain: String(body.viceCaptain || "").trim(),
-  contactPersonName: String(body.contactPersonName || "").trim(),
-  contactPersonNumber: String(body.contactPersonNumber || "").trim(),
+  contactPersonName: String(
+    body.contactPersonName || body.managerName || "",
+  ).trim(),
+  contactPersonNumber: String(
+    body.contactPersonNumber || body.managerNumber || "",
+  ).trim(),
+  managerName: String(body.managerName || body.contactPersonName || "").trim(),
+  managerNumber: String(
+    body.managerNumber || body.contactPersonNumber || "",
+  ).trim(),
+  managerTShirtSize: String(body.managerTShirtSize || "M").trim().toUpperCase(),
+  managerTShirtQuantity: (() => {
+    const rawCount = Number(body.managerTShirtQuantity);
+    return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
+  })(),
+  coachName: String(body.coachName || "").trim(),
+  coachNumber: String(body.coachNumber || "").trim(),
+  coachTShirtSize: String(body.coachTShirtSize || "M").trim().toUpperCase(),
+  coachTShirtQuantity: (() => {
+    const rawCount = Number(body.coachTShirtQuantity);
+    return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
+  })(),
   players: normalizePlayers(body),
   photo: normalizeFileRef(body.photo),
 });
@@ -186,7 +259,9 @@ const validateTeam = async (fields) => {
     !fields.council ||
     !fields.captain ||
     !fields.contactPersonName ||
-    !fields.contactPersonNumber
+    !fields.contactPersonNumber ||
+    !fields.coachName ||
+    !fields.coachNumber
   ) {
     return "All required team fields must be provided.";
   }
@@ -198,7 +273,30 @@ const validateTeam = async (fields) => {
     return "Selected sport was not found.";
   }
   if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)) {
-    return "Enter a valid contact person number.";
+    return "Enter a valid manager number.";
+  }
+  if (!Player.T_SHIRT_SIZES.includes(fields.managerTShirtSize)) {
+    return "Invalid manager t-shirt size.";
+  }
+  if (
+    !Number.isFinite(fields.managerTShirtQuantity) ||
+    fields.managerTShirtQuantity < 1 ||
+    !Number.isInteger(fields.managerTShirtQuantity)
+  ) {
+    return "Manager t-shirt quantity must be at least 1.";
+  }
+  if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.coachNumber)) {
+    return "Enter a valid coach number.";
+  }
+  if (!Player.T_SHIRT_SIZES.includes(fields.coachTShirtSize)) {
+    return "Invalid coach t-shirt size.";
+  }
+  if (
+    !Number.isFinite(fields.coachTShirtQuantity) ||
+    fields.coachTShirtQuantity < 1 ||
+    !Number.isInteger(fields.coachTShirtQuantity)
+  ) {
+    return "Coach t-shirt quantity must be at least 1.";
   }
   if (fields.hasAccommodation) {
     if (!fields.accommodation) {
@@ -288,6 +386,11 @@ router.get("/list", async (req, res) => {
         { captain: new RegExp(q, "i") },
         { viceCaptain: new RegExp(q, "i") },
         { contactPersonName: new RegExp(q, "i") },
+        { managerName: new RegExp(q, "i") },
+        { contactPersonNumber: new RegExp(q, "i") },
+        { managerNumber: new RegExp(q, "i") },
+        { coachName: new RegExp(q, "i") },
+        { coachNumber: new RegExp(q, "i") },
         ...(matchingSports.length
           ? [{ sport: { $in: matchingSports.map((s) => s._id) } }]
           : []),
@@ -312,7 +415,11 @@ router.get("/list", async (req, res) => {
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => withFreshFileUrls(row)),
+      data: await (async () => {
+        const rows = data.map((row) => withFreshFileUrls(row));
+        if (includePlayers) await attachRegionConvenors(rows);
+        return rows;
+      })(),
     });
   } catch (error) {
     console.error("team list failed", error);
@@ -355,7 +462,9 @@ router.get("/getInfo/:id", async (req, res) => {
     if (!row) {
       return res.status(404).json({ message: "Team not found." });
     }
-    return res.status(200).json(withFreshFileUrls(row));
+    const team = withFreshFileUrls(row);
+    await attachRegionConvenors(team);
+    return res.status(200).json(team);
   } catch (error) {
     console.error("team getInfo failed", error);
     return res.status(500).json({ message: "Could not load team." });
