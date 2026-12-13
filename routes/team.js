@@ -240,7 +240,7 @@ const pickBaseTeamFields = (body = {}) => ({
   managerNumber: String(
     body.managerNumber || body.contactPersonNumber || "",
   ).trim(),
-  managerTShirtSize: String(body.managerTShirtSize || "M").trim().toUpperCase(),
+  managerTShirtSize: String(body.managerTShirtSize || "").trim().toUpperCase(),
   managerTShirtQuantity: (() => {
     const rawCount = Number(body.managerTShirtQuantity);
     return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
@@ -279,13 +279,17 @@ const validateTeam = async (fields) => {
   if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)) {
     return "Enter a valid manager number.";
   }
-  if (!Player.T_SHIRT_SIZES.includes(fields.managerTShirtSize)) {
+  if (
+    fields.managerTShirtSize &&
+    !Player.T_SHIRT_SIZES.includes(fields.managerTShirtSize)
+  ) {
     return "Invalid manager t-shirt size.";
   }
   if (
-    !Number.isFinite(fields.managerTShirtQuantity) ||
-    fields.managerTShirtQuantity < 1 ||
-    !Number.isInteger(fields.managerTShirtQuantity)
+    fields.managerTShirtSize &&
+    (!Number.isFinite(fields.managerTShirtQuantity) ||
+      fields.managerTShirtQuantity < 1 ||
+      !Number.isInteger(fields.managerTShirtQuantity))
   ) {
     return "Manager t-shirt quantity must be at least 1.";
   }
