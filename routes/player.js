@@ -52,6 +52,7 @@ const normalizeFileRef = (value) => {
 
 const pickPlayerFields = (body = {}) => {
   const firstName = String(body.firstName || "").trim();
+  const middleName = String(body.middleName || "").trim();
   const lastName = String(body.lastName || "").trim();
   const mobile = String(body.mobile || "").trim();
   const dateOfBirth = String(body.dateOfBirth || "").trim();
@@ -67,6 +68,7 @@ const pickPlayerFields = (body = {}) => {
 
   return {
     firstName,
+    middleName,
     lastName,
     mobile,
     dateOfBirth,
@@ -207,6 +209,7 @@ router.get("/list", async (req, res) => {
       const q = escapeRegex(String(req.query.q).trim());
       filter.$or = [
         { firstName: new RegExp(q, "i") },
+        { middleName: new RegExp(q, "i") },
         { lastName: new RegExp(q, "i") },
         { mobile: new RegExp(q, "i") },
         { familyId: new RegExp(q, "i") },

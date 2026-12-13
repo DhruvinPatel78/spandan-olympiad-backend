@@ -32,6 +32,7 @@ const fileRefSchema = new mongoose.Schema(
 const playerSchema = new mongoose.Schema(
   {
     firstName: { type: String, required: true, trim: true },
+    middleName: { type: String, default: "", trim: true },
     lastName: { type: String, required: true, trim: true },
     mobile: { type: String, required: true, trim: true },
     dateOfBirth: { type: String, required: true, trim: true },

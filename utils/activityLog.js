@@ -33,6 +33,7 @@ const LOOKUP_MODELS = {
 
 const FIELD_LABELS = {
   firstName: "First name",
+  middleName: "Middle name",
   lastName: "Last name",
   name: "Name",
   userName: "Username",
@@ -256,8 +257,11 @@ const docReadableName = (doc) => {
   if (doc.teamName) return String(doc.teamName).trim();
   if (doc.sportName) return String(doc.sportName).trim();
   if (doc.eventName) return String(doc.eventName).trim();
-  if (doc.firstName || doc.lastName) {
-    return `${doc.firstName || ""} ${doc.lastName || ""}`.trim();
+  if (doc.firstName || doc.middleName || doc.lastName) {
+    return [doc.firstName, doc.middleName, doc.lastName]
+      .map((part) => String(part || "").trim())
+      .filter(Boolean)
+      .join(" ");
   }
   if (doc.name) return String(doc.name).trim();
   if (doc.userName) return String(doc.userName).trim();
@@ -335,7 +339,12 @@ const getEntityLabel = (entityType, doc) => {
     );
   }
   if (entityType === "player") {
-    return `${doc.firstName || ""} ${doc.lastName || ""}`.trim() || String(doc.name || "");
+    return (
+      [doc.firstName, doc.middleName, doc.lastName]
+        .map((part) => String(part || "").trim())
+        .filter(Boolean)
+        .join(" ") || String(doc.name || "")
+    );
   }
   if (entityType === "team") return String(doc.teamName || "").trim();
   if (entityType === "sport") return String(doc.sportName || "").trim();
