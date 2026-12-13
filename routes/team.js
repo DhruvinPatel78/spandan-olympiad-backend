@@ -4,6 +4,7 @@ const Team = require("../models/team");
 const Player = require("../models/player");
 const Sport = require("../models/sport");
 const Accommodation = require("../models/accommodation");
+const SportsConvenor = require("../models/sportsConvenor");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { resolveFileUrl } = require("../utils/r2");
@@ -73,6 +74,40 @@ const sortPlayersByRole = (players = [], captain = "", viceCaptain = "") => {
     .map((player, index) => ({ player, index, rank: rankOf(player) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map((entry) => entry.player);
+};
+
+const attachRegionConvenors = async (teams) => {
+  const rows = (Array.isArray(teams) ? teams : [teams]).filter(Boolean);
+  const regions = [
+    ...new Set(
+      rows
+        .map((team) => String(team.region || "").trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
+  const byRegion = new Map();
+  if (regions.length) {
+    const convenors = await SportsConvenor.find({
+      region: { $in: regions },
+      active: { $ne: false },
+    })
+      .select("name contactNumber region")
+      .sort({ name: 1 })
+      .lean();
+    convenors.forEach((item) => {
+      const key = String(item.region || "").trim().toUpperCase();
+      if (!byRegion.has(key)) byRegion.set(key, []);
+      byRegion.get(key).push({
+        name: String(item.name || "").trim(),
+        contactNumber: String(item.contactNumber || "").trim(),
+      });
+    });
+  }
+  rows.forEach((team) => {
+    const key = String(team.region || "").trim().toUpperCase();
+    team.sportsConvenors = byRegion.get(key) || [];
+  });
+  return teams;
 };
 
 const withFreshFileUrls = (team) => {
@@ -380,7 +415,11 @@ router.get("/list", async (req, res) => {
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      data: data.map((row) => withFreshFileUrls(row)),
+      data: await (async () => {
+        const rows = data.map((row) => withFreshFileUrls(row));
+        if (includePlayers) await attachRegionConvenors(rows);
+        return rows;
+      })(),
     });
   } catch (error) {
     console.error("team list failed", error);
@@ -423,7 +462,9 @@ router.get("/getInfo/:id", async (req, res) => {
     if (!row) {
       return res.status(404).json({ message: "Team not found." });
     }
-    return res.status(200).json(withFreshFileUrls(row));
+    const team = withFreshFileUrls(row);
+    await attachRegionConvenors(team);
+    return res.status(200).json(team);
   } catch (error) {
     console.error("team getInfo failed", error);
     return res.status(500).json({ message: "Could not load team." });

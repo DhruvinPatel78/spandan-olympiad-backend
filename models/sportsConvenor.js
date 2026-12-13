@@ -39,6 +39,8 @@ const sportsConvenorSchema = new mongoose.Schema(
       enum: REGION_CODES,
     },
     contactNumber: { type: String, required: true, trim: true },
+    familyId: { type: String, required: true, trim: true },
+    yskNo: { type: String, default: "", trim: true },
     tShirtSize: {
       type: String,
       enum: Player.T_SHIRT_SIZES,
@@ -61,6 +63,8 @@ const sportsConvenorSchema = new mongoose.Schema(
 
 sportsConvenorSchema.index({ name: 1 });
 sportsConvenorSchema.index({ region: 1 });
+sportsConvenorSchema.index({ familyId: 1 });
+sportsConvenorSchema.index({ yskNo: 1 });
 sportsConvenorSchema.index({ createdAt: -1 });
 
 sportsConvenorSchema.set("toJSON", {

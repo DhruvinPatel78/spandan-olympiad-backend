@@ -9,6 +9,7 @@ const { isAdmin, isStaff } = require("../utils/roles");
 const router = express.Router();
 
 const PHONE_REGEX = /^(\+\d{1,3}[- ]?)?\d{10}$/;
+const DIGITS_ONLY = /^\d+$/;
 
 const REGION_LABELS = {
   TAP: "TAP - TELANGANA AP REGION",
@@ -52,6 +53,8 @@ const pickFields = (body = {}) => {
     name: String(body.name || "").trim(),
     region: String(body.region || "").trim().toUpperCase(),
     contactNumber: String(body.contactNumber || "").trim(),
+    familyId: String(body.familyId || "").trim(),
+    yskNo: String(body.yskNo || "").trim(),
     tShirtSize: String(body.tShirtSize || "M").trim().toUpperCase(),
     tShirtQuantity: Number.isFinite(rawCount)
       ? Math.max(1, Math.floor(rawCount))
@@ -68,6 +71,13 @@ const validateFields = (fields) => {
   if (!fields.contactNumber) return "Contact number is required.";
   if (!PHONE_REGEX.test(fields.contactNumber)) {
     return "Enter a valid contact number.";
+  }
+  if (!fields.familyId) return "Family ID is required.";
+  if (!DIGITS_ONLY.test(fields.familyId)) {
+    return "Family ID must contain numbers only.";
+  }
+  if (fields.yskNo && !DIGITS_ONLY.test(fields.yskNo)) {
+    return "YSK number must contain numbers only.";
   }
   if (!Player.T_SHIRT_SIZES.includes(fields.tShirtSize)) {
     return "Invalid t-shirt size.";
@@ -89,6 +99,8 @@ const toPublic = (row) => {
     delete data._id;
   }
   delete data.__v;
+  data.familyId = data.familyId || "";
+  data.yskNo = data.yskNo || "";
   return data;
 };
 
@@ -117,6 +129,8 @@ router.get("/list", async (req, res) => {
         { name: q },
         { region: q },
         { contactNumber: q },
+        { familyId: q },
+        { yskNo: q },
         { tShirtSize: q },
         ...(matchedRegions.length ? [{ region: { $in: matchedRegions } }] : []),
       ];
@@ -193,6 +207,8 @@ router.patch("/update/:id", async (req, res) => {
       contactNumber: has("contactNumber")
         ? req.body.contactNumber
         : row.contactNumber,
+      familyId: has("familyId") ? req.body.familyId : row.familyId,
+      yskNo: has("yskNo") ? req.body.yskNo : row.yskNo,
       tShirtSize: has("tShirtSize") ? req.body.tShirtSize : row.tShirtSize,
       tShirtQuantity: has("tShirtQuantity")
         ? req.body.tShirtQuantity
