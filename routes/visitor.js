@@ -546,6 +546,14 @@ router.get("/list", async (req, res) => {
         ),
       };
     }
+    const departureModes = queryList(req.query.departureTravelMode);
+    if (departureModes.length) {
+      filter.departureTravelMode = {
+        $in: departureModes.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
     const memberTypes = queryList(req.query.memberType)
       .map((value) => normalizeMemberType(value))
       .filter(Boolean);
