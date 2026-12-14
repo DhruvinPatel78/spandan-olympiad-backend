@@ -101,13 +101,34 @@ const normalizeMemberType = (value) => {
   return MEMBER_TYPES.includes(text) ? text : "";
 };
 
+const EVENT_MEMBER_TYPES = [
+  ["abkkp samaj karobari sabha", "SAMAJ"],
+  ["mahilasangh karobari sabha", "MAHILASANGH"],
+  ["kushal neo yuva khel mahaotsav", "YUVASANGH"],
+];
+
+const normalizeEventKey = (value) =>
+  String(value || "")
+    .replace(/\u00a0/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+/** Event name wins over the member type chosen in the import dialog. */
+const memberTypeFromEventName = (eventName) => {
+  const key = normalizeEventKey(eventName);
+  if (!key) return "";
+  const match = EVENT_MEMBER_TYPES.find(([name]) => name === key);
+  return match ? match[1] : "";
+};
+
 const withMemberTypePrefix = (registerId, memberType) => {
-  const id = String(registerId || "").trim();
   const prefix = MEMBER_TYPE_PREFIX[memberType];
+  let id = String(registerId || "").trim();
   if (!id || !prefix) return id;
-  const head = `${prefix}-`;
-  if (id.toUpperCase().startsWith(head)) return id;
-  return `${head}${id}`;
+  id = id.replace(/^[SMY]-/i, "").replace(/^0+(?=\d)/, "");
+  if (!id) return "";
+  return `${prefix}-${id}`;
 };
 
 const pickVisitorFields = (body = {}) => {
@@ -689,17 +710,20 @@ router.post("/bulk-import", async (req, res) => {
 
     for (const row of incoming) {
       const fields = pickVisitorFields(row);
-      fields.memberType = memberType;
-      fields.registerId = withMemberTypePrefix(fields.registerId, memberType);
+      const rowMemberType =
+        memberTypeFromEventName(row.eventName) || memberType;
+      fields.memberType = rowMemberType;
+      fields.registerId = withMemberTypePrefix(fields.registerId, rowMemberType);
       if (!fields.registerId || !fields.memberName) {
         if (fields.registerId) skippedRegisterIds.push(fields.registerId);
         continue;
       }
-      if (seenInFile.has(fields.registerId)) {
+      const registerKey = fields.registerId.toUpperCase();
+      if (seenInFile.has(registerKey)) {
         skippedRegisterIds.push(fields.registerId);
         continue;
       }
-      seenInFile.add(fields.registerId);
+      seenInFile.add(registerKey);
       candidates.push({
         ...fields,
         accommodation: null,
@@ -710,14 +734,17 @@ router.post("/bulk-import", async (req, res) => {
     const candidateIds = candidates.map((row) => row.registerId);
     const existing = candidateIds.length
       ? await Visitor.find({ registerId: { $in: candidateIds } })
+          .collation({ locale: "en", strength: 2 })
           .select("registerId")
           .lean()
       : [];
-    const existingIds = new Set(existing.map((row) => String(row.registerId)));
+    const existingIds = new Set(
+      existing.map((row) => String(row.registerId).toUpperCase()),
+    );
 
     const toInsert = [];
     for (const row of candidates) {
-      if (existingIds.has(row.registerId)) {
+      if (existingIds.has(row.registerId.toUpperCase())) {
         skippedRegisterIds.push(row.registerId);
         continue;
       }
