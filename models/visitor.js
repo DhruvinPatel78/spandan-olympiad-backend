@@ -19,6 +19,7 @@ const visitorSchema = new mongoose.Schema(
     timeOfDeparture: { type: String, default: "", trim: true },
     departureTravelMode: { type: String, default: "", trim: true },
     departureStation: { type: String, default: "", trim: true },
+    remarks: { type: String, default: "", trim: true },
     hasAccommodation: { type: Boolean, default: false },
     checkedIn: { type: Boolean, default: false },
     meetingLocation: {

@@ -79,6 +79,7 @@ const FIELD_LABELS = {
   dateOfBirth: "Date of birth",
   familyId: "Family ID",
   yskNo: "YSK no",
+  remarks: "Remarks",
   tShirtSize: "T-shirt size",
   tShirtQuantity: "T-shirt Quantity",
   gender: "Gender",

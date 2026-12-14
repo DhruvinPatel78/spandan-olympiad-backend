@@ -38,6 +38,7 @@ const playerSchema = new mongoose.Schema(
     dateOfBirth: { type: String, required: true, trim: true },
     familyId: { type: String, required: true, trim: true },
     yskNo: { type: String, default: "", trim: true },
+    remarks: { type: String, default: "", trim: true },
     tShirtSize: {
       type: String,
       enum: T_SHIRT_SIZES,
