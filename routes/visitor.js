@@ -157,6 +157,7 @@ const pickVisitorFields = (body = {}) => {
     timeOfDeparture: String(body.timeOfDeparture || "").trim(),
     departureTravelMode: String(body.departureTravelMode || "").trim(),
     departureStation: String(body.departureStation || "").trim(),
+    remarks: String(body.remarks || "").trim(),
     hasAccommodation,
   };
 };
@@ -262,6 +263,94 @@ const pad2 = (expr) => ({
  * Missing/invalid dates get `_hasArrivalDate: 0` so they stay after dated rows
  * in both ascending and descending sorts.
  */
+/**
+ * S-1, M-1, Y-1, S-2, S-2-1, M-2, Y-2:
+ * number, then S/M/Y, then the extra member suffix.
+ */
+const registerSortStages = [
+  {
+    $addFields: {
+      _regUpper: {
+        $toUpper: {
+          $trim: { input: { $ifNull: ["$registerId", ""] } },
+        },
+      },
+    },
+  },
+  {
+    $addFields: {
+      _regMatch: {
+        $regexFind: {
+          input: "$_regUpper",
+          regex: /^(S|M|Y)-(\d+)(?:-(\d+))?$/,
+        },
+      },
+      _plainMatch: {
+        $regexFind: {
+          input: "$_regUpper",
+          regex: /^(\d+)(?:-(\d+))?$/,
+        },
+      },
+    },
+  },
+  {
+    $addFields: {
+      _regNum: {
+        $convert: {
+          input: {
+            $ifNull: [
+              { $arrayElemAt: ["$_regMatch.captures", 1] },
+              { $arrayElemAt: ["$_plainMatch.captures", 0] },
+            ],
+          },
+          to: "int",
+          onError: 999999999,
+          onNull: 999999999,
+        },
+      },
+      _regPrefix: {
+        $switch: {
+          branches: [
+            {
+              case: {
+                $eq: [{ $arrayElemAt: ["$_regMatch.captures", 0] }, "S"],
+              },
+              then: 0,
+            },
+            {
+              case: {
+                $eq: [{ $arrayElemAt: ["$_regMatch.captures", 0] }, "M"],
+              },
+              then: 1,
+            },
+            {
+              case: {
+                $eq: [{ $arrayElemAt: ["$_regMatch.captures", 0] }, "Y"],
+              },
+              then: 2,
+            },
+          ],
+          default: 3,
+        },
+      },
+      _regSub: {
+        $convert: {
+          input: {
+            $ifNull: [
+              { $arrayElemAt: ["$_regMatch.captures", 2] },
+              { $arrayElemAt: ["$_plainMatch.captures", 1] },
+              "0",
+            ],
+          },
+          to: "int",
+          onError: 0,
+          onNull: 0,
+        },
+      },
+    },
+  },
+];
+
 const arrivalSortStages = [
   {
     $addFields: {
@@ -406,6 +495,12 @@ const accommodationLookupStages = [
       _arrivalParsed: 0,
       _hasArrivalDate: 0,
       _arrivalSortKey: 0,
+      _regUpper: 0,
+      _regMatch: 0,
+      _plainMatch: 0,
+      _regNum: 0,
+      _regPrefix: 0,
+      _regSub: 0,
     },
   },
 ];
@@ -451,6 +546,10 @@ router.get("/list", async (req, res) => {
         ),
       };
     }
+    const memberTypes = queryList(req.query.memberType)
+      .map((value) => normalizeMemberType(value))
+      .filter(Boolean);
+    if (memberTypes.length) filter.memberType = { $in: memberTypes };
     const arrivalDates = dateFilterValues(req.query.dateOfArrival);
     if (arrivalDates.length) filter.dateOfArrival = { $in: arrivalDates };
     const departureDates = dateFilterValues(req.query.dateOfDeparture);
@@ -488,18 +587,27 @@ router.get("/list", async (req, res) => {
         Object.assign(filter, meetingScope);
       }
     }
-    const arrivalSortDir =
-      String(req.query.sortArrival || "asc").toLowerCase() === "desc" ? -1 : 1;
+    const sortArrival = String(req.query.sortArrival || "").toLowerCase();
+    const sortByArrival = sortArrival === "asc" || sortArrival === "desc";
+    const arrivalSortDir = sortArrival === "desc" ? -1 : 1;
     const pipeline = [
       ...(Object.keys(filter).length ? [{ $match: filter }] : []),
-      ...arrivalSortStages,
+      ...(sortByArrival ? arrivalSortStages : registerSortStages),
       {
-        $sort: {
-          _hasArrivalDate: -1,
-          _arrivalSortKey: arrivalSortDir,
-          createdAt: arrivalSortDir,
-          _id: 1,
-        },
+        $sort: sortByArrival
+          ? {
+              _hasArrivalDate: -1,
+              _arrivalSortKey: arrivalSortDir,
+              createdAt: arrivalSortDir,
+              _id: 1,
+            }
+          : {
+              _regNum: 1,
+              _regPrefix: 1,
+              _regSub: 1,
+              registerId: 1,
+              _id: 1,
+            },
       },
       { $skip: skip },
       { $limit: limit },
@@ -714,6 +822,7 @@ router.post("/bulk-import", async (req, res) => {
         memberTypeFromEventName(row.eventName) || memberType;
       fields.memberType = rowMemberType;
       fields.registerId = withMemberTypePrefix(fields.registerId, rowMemberType);
+      fields.remarks = "";
       if (!fields.registerId || !fields.memberName) {
         if (fields.registerId) skippedRegisterIds.push(fields.registerId);
         continue;
@@ -820,6 +929,7 @@ router.patch("/update/:id", async (req, res) => {
       departureStation: has("departureStation")
         ? body.departureStation
         : row.departureStation,
+      remarks: has("remarks") ? body.remarks : row.remarks,
       hasAccommodation: has("hasAccommodation")
         ? body.hasAccommodation
         : row.hasAccommodation,
