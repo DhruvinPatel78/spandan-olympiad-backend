@@ -58,6 +58,7 @@ const pickPlayerFields = (body = {}) => {
   const dateOfBirth = String(body.dateOfBirth || "").trim();
   const familyId = String(body.familyId || "").trim();
   const yskNo = String(body.yskNo || "").trim();
+  const remarks = String(body.remarks || "").trim();
   const tShirtSize = String(body.tShirtSize || "M").trim().toUpperCase();
   const rawCount = Number(body.tShirtQuantity);
   const tShirtQuantity =
@@ -74,6 +75,7 @@ const pickPlayerFields = (body = {}) => {
     dateOfBirth,
     familyId,
     yskNo,
+    remarks,
     tShirtSize,
     tShirtQuantity,
     gender,
@@ -104,9 +106,6 @@ const validatePlayer = (fields) => {
   }
   if (!DIGITS_ONLY.test(fields.familyId)) {
     return "Family ID must contain numbers only.";
-  }
-  if (fields.yskNo && !DIGITS_ONLY.test(fields.yskNo)) {
-    return "YSK number must contain numbers only.";
   }
   if (!T_SHIRT_SIZES.includes(fields.tShirtSize)) {
     return "Invalid t-shirt size.";
@@ -166,11 +165,6 @@ router.get("/check-ysk", async (req, res) => {
     const yskNo = String(req.query.yskNo || "").trim();
     if (!yskNo) {
       return res.status(200).json({ available: true });
-    }
-    if (!DIGITS_ONLY.test(yskNo)) {
-      return res
-        .status(400)
-        .json({ message: "YSK number must contain numbers only." });
     }
     const excludeId = mongoose.Types.ObjectId.isValid(req.query.excludeId)
       ? req.query.excludeId
