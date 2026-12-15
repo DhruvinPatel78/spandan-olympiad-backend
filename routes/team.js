@@ -116,6 +116,8 @@ const attachRegionConvenors = async (teams) => {
   return teams;
 };
 
+const capitalName = (value) => String(value || "").trim().toUpperCase();
+
 const withFreshFileUrls = (team) => {
   const data =
     typeof team?.toJSON === "function"
@@ -143,17 +145,17 @@ const withFreshFileUrls = (team) => {
       url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
     };
   }
-  const managerName = String(data.managerName || data.contactPersonName || "").trim();
+  const managerName = capitalName(data.managerName || data.contactPersonName || "");
   const managerNumber = String(
     data.managerNumber || data.contactPersonNumber || "",
   ).trim();
   data.managerName = managerName;
   data.managerNumber = managerNumber;
-  data.contactPersonName = String(data.contactPersonName || managerName).trim();
+  data.contactPersonName = capitalName(data.contactPersonName || managerName);
   data.contactPersonNumber = String(
     data.contactPersonNumber || managerNumber,
   ).trim();
-  data.coachName = String(data.coachName || "").trim();
+  data.coachName = capitalName(data.coachName || "");
   data.coachNumber = String(data.coachNumber || "").trim();
   data.coachTShirtSize = String(data.coachTShirtSize || "M").trim() || "M";
   data.coachTShirtQuantity = Math.max(
@@ -230,13 +232,13 @@ const pickBaseTeamFields = (body = {}) => ({
   council: String(body.council || "").trim(),
   captain: String(body.captain || "").trim(),
   viceCaptain: String(body.viceCaptain || "").trim(),
-  contactPersonName: String(
+  contactPersonName: capitalName(
     body.contactPersonName || body.managerName || "",
-  ).trim(),
+  ),
   contactPersonNumber: String(
     body.contactPersonNumber || body.managerNumber || "",
   ).trim(),
-  managerName: String(body.managerName || body.contactPersonName || "").trim(),
+  managerName: capitalName(body.managerName || body.contactPersonName || ""),
   managerNumber: String(
     body.managerNumber || body.contactPersonNumber || "",
   ).trim(),
@@ -245,7 +247,7 @@ const pickBaseTeamFields = (body = {}) => ({
     const rawCount = Number(body.managerTShirtQuantity);
     return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
   })(),
-  coachName: String(body.coachName || "").trim(),
+  coachName: capitalName(body.coachName || ""),
   coachNumber: String(body.coachNumber || "").trim(),
   coachTShirtSize: String(body.coachTShirtSize || "M").trim().toUpperCase(),
   coachTShirtQuantity: (() => {
