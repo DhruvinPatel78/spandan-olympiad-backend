@@ -63,6 +63,14 @@ const teamSchema = new mongoose.Schema(
       min: 1,
       default: 1,
     },
+    dateOfArrival: { type: String, default: "", trim: true },
+    timeOfArrival: { type: String, default: "", trim: true },
+    modeOfTravel: { type: String, default: "", trim: true },
+    arrivalStation: { type: String, default: "", trim: true },
+    dateOfDeparture: { type: String, default: "", trim: true },
+    timeOfDeparture: { type: String, default: "", trim: true },
+    departureTravelMode: { type: String, default: "", trim: true },
+    departureStation: { type: String, default: "", trim: true },
     players: [
       {
         type: mongoose.Schema.Types.ObjectId,
