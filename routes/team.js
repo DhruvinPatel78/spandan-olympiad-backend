@@ -160,6 +160,14 @@ const withFreshFileUrls = (team) => {
     1,
     Math.floor(Number(data.coachTShirtQuantity) || 1),
   );
+  data.dateOfArrival = String(data.dateOfArrival || "").trim();
+  data.timeOfArrival = String(data.timeOfArrival || "").trim();
+  data.modeOfTravel = String(data.modeOfTravel || "").trim();
+  data.arrivalStation = String(data.arrivalStation || "").trim();
+  data.dateOfDeparture = String(data.dateOfDeparture || "").trim();
+  data.timeOfDeparture = String(data.timeOfDeparture || "").trim();
+  data.departureTravelMode = String(data.departureTravelMode || "").trim();
+  data.departureStation = String(data.departureStation || "").trim();
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
       if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
@@ -252,6 +260,14 @@ const pickBaseTeamFields = (body = {}) => ({
     const rawCount = Number(body.coachTShirtQuantity);
     return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
   })(),
+  dateOfArrival: String(body.dateOfArrival || "").trim(),
+  timeOfArrival: String(body.timeOfArrival || "").trim(),
+  modeOfTravel: String(body.modeOfTravel || "").trim(),
+  arrivalStation: String(body.arrivalStation || "").trim(),
+  dateOfDeparture: String(body.dateOfDeparture || "").trim(),
+  timeOfDeparture: String(body.timeOfDeparture || "").trim(),
+  departureTravelMode: String(body.departureTravelMode || "").trim(),
+  departureStation: String(body.departureStation || "").trim(),
   players: normalizePlayers(body),
   photo: normalizeFileRef(body.photo),
 });
