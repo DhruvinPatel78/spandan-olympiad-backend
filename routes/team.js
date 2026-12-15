@@ -384,6 +384,8 @@ router.get("/list", async (req, res) => {
     if (councils.length) filter.council = matchAny(councils);
     if (teamTypes.length) filter.teamType = matchAny(teamTypes);
     if (sportIds.length) filter.sport = { $in: sportIds };
+    const accommodationId = toObjectId(req.query.accommodation);
+    if (accommodationId) filter.accommodation = accommodationId;
     if (req.query.q) {
       const q = escapeRegex(String(req.query.q).trim());
       const matchingSports = await Sport.find({

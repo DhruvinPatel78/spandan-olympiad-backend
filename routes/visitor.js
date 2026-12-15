@@ -536,6 +536,8 @@ router.get("/list", async (req, res) => {
     const skip = (page - 1) * limit;
     const filter = {};
     applyIdsFilter(filter, req.query.ids);
+    const accommodationId = toObjectId(req.query.accommodation);
+    if (accommodationId) filter.accommodation = accommodationId;
     const regions = queryList(req.query.region);
     if (regions.length) filter.regionName = matchRegionName(regions);
     const travelModes = queryList(req.query.modeOfTravel);
