@@ -378,13 +378,6 @@ router.delete("/delete", async (req, res) => {
     }
     const rows = await Player.find({ _id: { $in: ids } });
     const result = await Player.deleteMany({ _id: { $in: ids } });
-    if (rows.length) {
-      const playerIds = rows.map((row) => row._id);
-      await Team.updateMany(
-        { players: { $in: playerIds } },
-        { $pull: { players: { $in: playerIds } } },
-      );
-    }
     await recordActivityMany(req, "delete", "player", rows);
     return res.status(200).json({
       message: "Players deleted.",
