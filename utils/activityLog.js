@@ -163,6 +163,7 @@ const TEAM_FIELD_LABELS = {
   coachNumber: "Coach number",
   coachTShirtSize: "Coach T-shirt size",
   coachTShirtQuantity: "Coach T-shirt Quantity",
+  caretakers: "Caretaker info",
 };
 
 const fieldLabel = (field, entityType) =>

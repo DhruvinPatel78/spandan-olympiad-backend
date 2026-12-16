@@ -118,6 +118,16 @@ const attachRegionConvenors = async (teams) => {
 
 const capitalName = (value) => String(value || "").trim().toUpperCase();
 
+const normalizeCaretakers = (value) => {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => ({
+      name: capitalName(item?.name || ""),
+      number: String(item?.number || "").trim(),
+    }))
+    .filter((item) => item.name || item.number);
+};
+
 const withFreshFileUrls = (team) => {
   const data =
     typeof team?.toJSON === "function"
@@ -162,6 +172,7 @@ const withFreshFileUrls = (team) => {
     1,
     Math.floor(Number(data.coachTShirtQuantity) || 1),
   );
+  data.caretakers = normalizeCaretakers(data.caretakers);
   data.dateOfArrival = String(data.dateOfArrival || "").trim();
   data.timeOfArrival = String(data.timeOfArrival || "").trim();
   data.modeOfTravel = String(data.modeOfTravel || "").trim();
@@ -262,6 +273,7 @@ const pickBaseTeamFields = (body = {}) => ({
     const rawCount = Number(body.coachTShirtQuantity);
     return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
   })(),
+  caretakers: normalizeCaretakers(body.caretakers),
   dateOfArrival: String(body.dateOfArrival || "").trim(),
   timeOfArrival: String(body.timeOfArrival || "").trim(),
   modeOfTravel: String(body.modeOfTravel || "").trim(),
@@ -329,6 +341,12 @@ const validateTeam = async (fields) => {
     !Number.isInteger(fields.coachTShirtQuantity)
   ) {
     return "Coach t-shirt quantity must be at least 1.";
+  }
+  for (const caretaker of fields.caretakers || []) {
+    if (!caretaker.name) return "Caretaker name is required.";
+    if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(caretaker.number)) {
+      return "Enter a valid caretaker number.";
+    }
   }
   if (fields.hasAccommodation) {
     if (!fields.accommodation) {
@@ -570,6 +588,9 @@ router.patch("/update/:id", async (req, res) => {
       photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
         ? req.body.photo
         : row.photo,
+      caretakers: Object.prototype.hasOwnProperty.call(req.body, "caretakers")
+        ? req.body.caretakers
+        : row.caretakers,
     };
     const fields = pickTeamFields(merged);
     const invalid = await validateTeam(fields);
