@@ -48,22 +48,27 @@ const queryList = (value) => {
 };
 
 const pickFields = (body = {}) => {
-  const rawCount = Number(body.tShirtQuantity);
+  const rawQty = body.tShirtQuantity;
+  const hasQty = !(rawQty === "" || rawQty === null || rawQty === undefined);
+  const rawCount = Number(rawQty);
   return {
     name: String(body.name || "").trim(),
     region: String(body.region || "").trim().toUpperCase(),
     contactNumber: String(body.contactNumber || "").trim(),
+    designation: String(body.designation || "").trim(),
     familyId: String(body.familyId || "").trim(),
     yskNo: String(body.yskNo || "").trim(),
-    tShirtSize: String(body.tShirtSize || "M").trim().toUpperCase(),
-    tShirtQuantity: Number.isFinite(rawCount)
-      ? Math.max(1, Math.floor(rawCount))
-      : 1,
+    tShirtSize: String(body.tShirtSize || "").trim().toUpperCase(),
+    tShirtQuantity: hasQty
+      ? Number.isFinite(rawCount)
+        ? Math.floor(rawCount)
+        : rawCount
+      : null,
   };
 };
 
 const validateFields = (fields) => {
-  if (!fields.name) return "Convenor name is required.";
+  if (!fields.name) return "Member name is required.";
   if (!fields.region) return "Region is required.";
   if (!SportsConvenor.REGION_CODES.includes(fields.region)) {
     return "Select a valid region.";
@@ -72,20 +77,20 @@ const validateFields = (fields) => {
   if (!PHONE_REGEX.test(fields.contactNumber)) {
     return "Enter a valid contact number.";
   }
-  if (!fields.familyId) return "Family ID is required.";
-  if (!DIGITS_ONLY.test(fields.familyId)) {
+  if (fields.familyId && !DIGITS_ONLY.test(fields.familyId)) {
     return "Family ID must contain numbers only.";
   }
   if (fields.yskNo && !DIGITS_ONLY.test(fields.yskNo)) {
     return "YSK number must contain numbers only.";
   }
-  if (!Player.T_SHIRT_SIZES.includes(fields.tShirtSize)) {
+  if (fields.tShirtSize && !Player.T_SHIRT_SIZES.includes(fields.tShirtSize)) {
     return "Invalid t-shirt size.";
   }
   if (
-    !Number.isFinite(fields.tShirtQuantity) ||
-    fields.tShirtQuantity < 1 ||
-    !Number.isInteger(fields.tShirtQuantity)
+    fields.tShirtQuantity !== null &&
+    (!Number.isFinite(fields.tShirtQuantity) ||
+      fields.tShirtQuantity < 1 ||
+      !Number.isInteger(fields.tShirtQuantity))
   ) {
     return "T-shirt quantity must be at least 1.";
   }
@@ -99,6 +104,7 @@ const toPublic = (row) => {
     delete data._id;
   }
   delete data.__v;
+  data.designation = data.designation || "";
   data.familyId = data.familyId || "";
   data.yskNo = data.yskNo || "";
   return data;
@@ -129,6 +135,7 @@ router.get("/list", async (req, res) => {
         { name: q },
         { region: q },
         { contactNumber: q },
+        { designation: q },
         { familyId: q },
         { yskNo: q },
         { tShirtSize: q },
@@ -153,7 +160,7 @@ router.get("/list", async (req, res) => {
     });
   } catch (error) {
     console.error("sports convenor list failed", error);
-    return res.status(500).json({ message: "Could not load sports convenors." });
+    return res.status(500).json({ message: "Could not load members." });
   }
 });
 
@@ -180,12 +187,12 @@ router.post("/add", async (req, res) => {
       next: created,
     });
     return res.status(201).json({
-      message: "Sports convenor created.",
+      message: "Member created.",
       data: toPublic(created),
     });
   } catch (error) {
     console.error("sports convenor add failed", error);
-    return res.status(500).json({ message: "Could not create sports convenor." });
+    return res.status(500).json({ message: "Could not create member." });
   }
 });
 
@@ -197,7 +204,7 @@ router.patch("/update/:id", async (req, res) => {
   try {
     const row = await SportsConvenor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Sports convenor not found." });
+      return res.status(404).json({ message: "Member not found." });
     }
     const previous = row.toObject();
     const has = (key) => Object.prototype.hasOwnProperty.call(req.body, key);
@@ -207,6 +214,7 @@ router.patch("/update/:id", async (req, res) => {
       contactNumber: has("contactNumber")
         ? req.body.contactNumber
         : row.contactNumber,
+      designation: has("designation") ? req.body.designation : row.designation,
       familyId: has("familyId") ? req.body.familyId : row.familyId,
       yskNo: has("yskNo") ? req.body.yskNo : row.yskNo,
       tShirtSize: has("tShirtSize") ? req.body.tShirtSize : row.tShirtSize,
@@ -229,12 +237,12 @@ router.patch("/update/:id", async (req, res) => {
       entity: row,
     });
     return res.status(200).json({
-      message: "Sports convenor updated.",
+      message: "Member updated.",
       data: toPublic(row),
     });
   } catch (error) {
     console.error("sports convenor update failed", error);
-    return res.status(500).json({ message: "Could not update sports convenor." });
+    return res.status(500).json({ message: "Could not update member." });
   }
 });
 
@@ -252,12 +260,12 @@ router.delete("/delete", async (req, res) => {
     const result = await SportsConvenor.deleteMany({ _id: { $in: ids } });
     await recordActivityMany(req, "delete", "sportsConvenor", rows);
     return res.status(200).json({
-      message: "Sports convenors deleted.",
+      message: "Members deleted.",
       deletedCount: result.deletedCount,
     });
   } catch (error) {
     console.error("sports convenor delete failed", error);
-    return res.status(500).json({ message: "Could not delete sports convenors." });
+    return res.status(500).json({ message: "Could not delete members." });
   }
 });
 
