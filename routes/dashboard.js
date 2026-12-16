@@ -37,6 +37,7 @@ router.get("/summary", async (req, res) => {
       events,
       accommodations,
       visitors,
+      visitorTypeRows,
       users,
       logs,
       sportsConvenors,
@@ -48,10 +49,34 @@ router.get("/summary", async (req, res) => {
         ? Accommodation.estimatedDocumentCount()
         : Promise.resolve(null),
       lodging ? Visitor.estimatedDocumentCount() : Promise.resolve(null),
+      lodging
+        ? Visitor.aggregate([
+            {
+              $group: {
+                _id: { $toUpper: { $ifNull: ["$memberType", ""] } },
+                count: { $sum: 1 },
+              },
+            },
+          ])
+        : Promise.resolve(null),
       staff ? User.estimatedDocumentCount() : Promise.resolve(null),
       admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
       staff ? SportsConvenor.estimatedDocumentCount() : Promise.resolve(null),
     ]);
+    const visitorTypes = lodging
+      ? {
+          SAMAJ: 0,
+          MAHILASANGH: 0,
+          YUVASANGH: 0,
+          ...(visitorTypeRows || []).reduce((counts, row) => {
+            const key = String(row?._id || "").replace(/[\s_-]+/g, "");
+            if (key === "SAMAJ" || key === "MAHILASANGH" || key === "YUVASANGH") {
+              counts[key] = Number(row.count) || 0;
+            }
+            return counts;
+          }, {}),
+        }
+      : null;
     return res.json({
       data: {
         players,
@@ -59,6 +84,7 @@ router.get("/summary", async (req, res) => {
         events,
         accommodations,
         visitors,
+        visitorTypes,
         users,
         logs,
         sportsConvenors,
