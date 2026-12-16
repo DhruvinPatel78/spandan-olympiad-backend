@@ -39,17 +39,17 @@ const sportsConvenorSchema = new mongoose.Schema(
       enum: REGION_CODES,
     },
     contactNumber: { type: String, required: true, trim: true },
-    familyId: { type: String, required: true, trim: true },
+    designation: { type: String, default: "", trim: true },
+    familyId: { type: String, default: "", trim: true },
     yskNo: { type: String, default: "", trim: true },
     tShirtSize: {
       type: String,
-      enum: Player.T_SHIRT_SIZES,
-      default: "M",
+      enum: ["", ...Player.T_SHIRT_SIZES],
+      default: "",
     },
     tShirtQuantity: {
       type: Number,
-      min: 1,
-      default: 1,
+      default: null,
     },
     active: { type: Boolean, default: true },
     createdBy: {

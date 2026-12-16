@@ -55,6 +55,7 @@ const FIELD_LABELS = {
   contactPersonName: "Contact person",
   contactPersonNumber: "Contact number",
   contactNumber: "Contact number",
+  designation: "Designation",
   players: "Players",
   photo: "Photo",
   sportName: "Sport name",
