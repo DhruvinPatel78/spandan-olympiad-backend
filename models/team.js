@@ -10,6 +10,14 @@ const fileRefSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const caretakerSchema = new mongoose.Schema(
+  {
+    name: { type: String, default: "", trim: true },
+    number: { type: String, default: "", trim: true },
+  },
+  { _id: false },
+);
+
 const teamSchema = new mongoose.Schema(
   {
     teamName: { type: String, required: true, trim: true },
@@ -63,6 +71,7 @@ const teamSchema = new mongoose.Schema(
       min: 1,
       default: 1,
     },
+    caretakers: { type: [caretakerSchema], default: [] },
     dateOfArrival: { type: String, default: "", trim: true },
     timeOfArrival: { type: String, default: "", trim: true },
     modeOfTravel: { type: String, default: "", trim: true },
