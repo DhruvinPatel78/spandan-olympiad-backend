@@ -170,6 +170,7 @@ const TEAM_FIELD_LABELS = {
   coachTShirtSize: "Coach T-shirt size",
   coachTShirtQuantity: "Coach T-shirt Quantity",
   caretakers: "Caretaker info",
+  sponsorTshirts: "Sponsor T-shirt info",
 };
 
 const TRAVEL_FIELD_LABELS = {
