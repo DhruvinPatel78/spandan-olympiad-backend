@@ -124,7 +124,7 @@ const attachRegionConvenors = async (teams) => {
 
 const capitalName = (value) => String(value || "").trim().toUpperCase();
 
-const caretakerShirtQuantity = (value) => {
+const shirtQuantity = (value) => {
   const rawCount = Number(value);
   return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
 };
@@ -143,10 +143,27 @@ const normalizeCaretakers = (value) => {
         name: capitalName(item?.name || ""),
         number: String(item?.number || "").trim(),
         tShirtSize,
-        tShirtQuantity: tShirtSize ? caretakerShirtQuantity(item?.tShirtQuantity) : 1,
+        tShirtQuantity: tShirtSize ? shirtQuantity(item?.tShirtQuantity) : 1,
       };
     })
     .filter((item) => !isEmptyCaretaker(item));
+};
+
+const isEmptySponsorTshirt = (item) => !item?.tShirtSize;
+
+const normalizeSponsorTshirts = (value) => {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const tShirtSize = String(item?.tShirtSize || "")
+        .trim()
+        .toUpperCase();
+      return {
+        tShirtSize,
+        tShirtQuantity: tShirtSize ? shirtQuantity(item?.tShirtQuantity) : 1,
+      };
+    })
+    .filter((item) => !isEmptySponsorTshirt(item));
 };
 
 const withFreshFileUrls = (team) => {
@@ -200,6 +217,7 @@ const withFreshFileUrls = (team) => {
     Math.floor(Number(data.coachTShirtQuantity) || 1),
   );
   data.caretakers = normalizeCaretakers(data.caretakers);
+  data.sponsorTshirts = normalizeSponsorTshirts(data.sponsorTshirts);
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
       if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
@@ -293,6 +311,7 @@ const pickBaseTeamFields = (body = {}) => ({
     return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
   })(),
   caretakers: normalizeCaretakers(body.caretakers),
+  sponsorTshirts: normalizeSponsorTshirts(body.sponsorTshirts),
   players: normalizePlayers(body),
   photo: normalizeFileRef(body.photo),
   photoHd: (() => {
@@ -379,6 +398,22 @@ const validateTeam = async (fields) => {
         !Number.isInteger(caretaker.tShirtQuantity))
     ) {
       return "Caretaker t-shirt quantity must be at least 1.";
+    }
+  }
+  for (const sponsorTshirt of fields.sponsorTshirts || []) {
+    if (
+      sponsorTshirt.tShirtSize &&
+      !Player.T_SHIRT_SIZES.includes(sponsorTshirt.tShirtSize)
+    ) {
+      return "Invalid sponsor t-shirt size.";
+    }
+    if (
+      sponsorTshirt.tShirtSize &&
+      (!Number.isFinite(sponsorTshirt.tShirtQuantity) ||
+        sponsorTshirt.tShirtQuantity < 1 ||
+        !Number.isInteger(sponsorTshirt.tShirtQuantity))
+    ) {
+      return "Sponsor t-shirt quantity must be at least 1.";
     }
   }
   if (fields.hasAccommodation && fields.accommodation) {
@@ -626,6 +661,12 @@ router.patch("/update/:id", async (req, res) => {
       caretakers: Object.prototype.hasOwnProperty.call(req.body, "caretakers")
         ? req.body.caretakers
         : row.caretakers,
+      sponsorTshirts: Object.prototype.hasOwnProperty.call(
+        req.body,
+        "sponsorTshirts",
+      )
+        ? req.body.sponsorTshirts
+        : row.sponsorTshirts,
     };
     const fields = pickTeamFields(merged);
     const invalid = await validateTeam(fields);
