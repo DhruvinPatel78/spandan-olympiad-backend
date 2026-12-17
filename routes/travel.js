@@ -63,15 +63,35 @@ const toTime = (value) => {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 };
 
-const pickFields = (body = {}) => ({
-  direction: String(body.direction || "").trim().toLowerCase(),
-  region: String(body.region || "").trim().toUpperCase(),
-  modeOfTravel: String(body.modeOfTravel || "").trim(),
-  date: toIsoDate(body.date),
-  time: toTime(body.time),
-  station: String(body.station || "").trim(),
-  remarks: String(body.remarks || "").trim(),
-});
+const parseMemberCount = (value) => {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return { value: null, invalid: false };
+  }
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) return { value: null, invalid: true };
+  const count = Number(text);
+  if (!Number.isInteger(count) || count < 1) {
+    return { value: null, invalid: true };
+  }
+  return { value: count, invalid: false };
+};
+
+const pickFields = (body = {}) => {
+  const member = parseMemberCount(body.memberCount);
+  return {
+    direction: String(body.direction || "").trim().toLowerCase(),
+    region: String(body.region || "").trim().toUpperCase(),
+    modeOfTravel: String(body.modeOfTravel || "").trim(),
+    date: toIsoDate(body.date),
+    time: toTime(body.time),
+    station: String(body.station || "").trim(),
+    memberCount: member.value,
+    memberCountInvalid: member.invalid,
+    contactPersonName: String(body.contactPersonName || "").trim(),
+    contactPersonNumber: String(body.contactPersonNumber || "").trim(),
+    remarks: String(body.remarks || "").trim(),
+  };
+};
 
 const validateFields = (fields) => {
   if (fields.direction !== "arrival" && fields.direction !== "departure") {
@@ -87,6 +107,13 @@ const validateFields = (fields) => {
   }
   if (!fields.date) return "Date is required.";
   if (!fields.time) return "Time is required.";
+  if (fields.memberCountInvalid) return "Enter a valid No. of Members.";
+  if (
+    fields.contactPersonNumber &&
+    !/^\d{10}$/.test(fields.contactPersonNumber)
+  ) {
+    return "Enter a valid 10-digit mobile number.";
+  }
   return null;
 };
 
@@ -99,6 +126,12 @@ const toPublic = (row) => {
   delete data.__v;
   data.remarks = data.remarks || "";
   data.station = data.station || "";
+  data.memberCount =
+    data.memberCount === undefined || data.memberCount === null
+      ? ""
+      : data.memberCount;
+  data.contactPersonName = data.contactPersonName || "";
+  data.contactPersonNumber = data.contactPersonNumber || "";
   return data;
 };
 
@@ -139,6 +172,8 @@ router.get("/list", async (req, res) => {
         { date: q },
         { time: q },
         { station: q },
+        { contactPersonName: q },
+        { contactPersonNumber: q },
         { remarks: q },
         ...(matchedRegions.length ? [{ region: { $in: matchedRegions } }] : []),
       ];
@@ -176,8 +211,9 @@ router.post("/add", async (req, res) => {
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
+    const { memberCountInvalid, ...saveFields } = fields;
     const created = await Travel.create({
-      ...fields,
+      ...saveFields,
       createdBy: req.user.id,
     });
     await recordActivity({
@@ -218,13 +254,21 @@ router.patch("/update/:id", async (req, res) => {
       date: has("date") ? req.body.date : row.date,
       time: has("time") ? req.body.time : row.time,
       station: has("station") ? req.body.station : row.station,
+      memberCount: has("memberCount") ? req.body.memberCount : row.memberCount,
+      contactPersonName: has("contactPersonName")
+        ? req.body.contactPersonName
+        : row.contactPersonName,
+      contactPersonNumber: has("contactPersonNumber")
+        ? req.body.contactPersonNumber
+        : row.contactPersonNumber,
       remarks: has("remarks") ? req.body.remarks : row.remarks,
     });
     const invalid = validateFields(fields);
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
-    Object.assign(row, fields);
+    const { memberCountInvalid, ...saveFields } = fields;
+    Object.assign(row, saveFields);
     await row.save();
     await recordActivity({
       req,

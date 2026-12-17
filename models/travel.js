@@ -31,6 +31,9 @@ const travelSchema = new mongoose.Schema(
     date: { type: String, required: true, trim: true },
     time: { type: String, required: true, trim: true },
     station: { type: String, default: "", trim: true },
+    memberCount: { type: Number, default: null, min: 1 },
+    contactPersonName: { type: String, default: "", trim: true },
+    contactPersonNumber: { type: String, default: "", trim: true },
     remarks: { type: String, default: "", trim: true },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
