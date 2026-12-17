@@ -68,13 +68,11 @@ const pickFields = (body = {}) => {
 };
 
 const validateFields = (fields) => {
-  if (!fields.name) return "Member name is required.";
   if (!fields.region) return "Region is required.";
   if (!SportsConvenor.REGION_CODES.includes(fields.region)) {
     return "Select a valid region.";
   }
-  if (!fields.contactNumber) return "Contact number is required.";
-  if (!PHONE_REGEX.test(fields.contactNumber)) {
+  if (fields.contactNumber && !PHONE_REGEX.test(fields.contactNumber)) {
     return "Enter a valid contact number.";
   }
   if (fields.familyId && !DIGITS_ONLY.test(fields.familyId)) {

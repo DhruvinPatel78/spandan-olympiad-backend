@@ -259,11 +259,6 @@ const pad2 = (expr) => ({
 });
 
 /**
- * Build arrival sort fields from free-text DD-MM-YY + H:mm:ss.
- * Missing/invalid dates get `_hasArrivalDate: 0` so they stay after dated rows
- * in both ascending and descending sorts.
- */
-/**
  * S-1, M-1, Y-1, S-2, S-2-1, M-2, Y-2:
  * number, then S/M/Y, then the extra member suffix.
  */
@@ -351,25 +346,30 @@ const registerSortStages = [
   },
 ];
 
-const arrivalSortStages = [
+/**
+ * Build travel sort fields from free-text DD-MM-YY + H:mm:ss.
+ * Missing/invalid dates get `_hasTravelDate: 0` so they stay after dated rows
+ * in both ascending and descending sorts.
+ */
+const travelSortStages = (dateField, timeField) => [
   {
     $addFields: {
-      _arrivalDateRaw: {
-        $trim: { input: { $ifNull: ["$dateOfArrival", ""] } },
+      _travelDateRaw: {
+        $trim: { input: { $ifNull: [`$${dateField}`, ""] } },
       },
-      _arrivalTimeRaw: {
-        $trim: { input: { $ifNull: ["$timeOfArrival", ""] } },
+      _travelTimeRaw: {
+        $trim: { input: { $ifNull: [`$${timeField}`, ""] } },
       },
     },
   },
   {
     $addFields: {
-      _arrivalParsed: {
+      _travelParsed: {
         $let: {
           vars: {
             dateNorm: {
               $replaceAll: {
-                input: "$_arrivalDateRaw",
+                input: "$_travelDateRaw",
                 find: "/",
                 replacement: "-",
               },
@@ -385,9 +385,9 @@ const arrivalSortStages = [
                     parts: { $split: ["$$dateNorm", "-"] },
                     tparts: {
                       $cond: [
-                        { $eq: ["$_arrivalTimeRaw", ""] },
+                        { $eq: ["$_travelTimeRaw", ""] },
                         ["0", "0", "0"],
-                        { $split: ["$_arrivalTimeRaw", ":"] },
+                        { $split: ["$_travelTimeRaw", ":"] },
                       ],
                     },
                   },
@@ -457,11 +457,17 @@ const arrivalSortStages = [
   },
   {
     $addFields: {
-      _hasArrivalDate: "$_arrivalParsed.hasDate",
-      _arrivalSortKey: "$_arrivalParsed.key",
+      _hasTravelDate: "$_travelParsed.hasDate",
+      _travelSortKey: "$_travelParsed.key",
     },
   },
 ];
+
+const arrivalSortStages = travelSortStages("dateOfArrival", "timeOfArrival");
+const departureSortStages = travelSortStages(
+  "dateOfDeparture",
+  "timeOfDeparture",
+);
 
 const accommodationLookupStages = [
   {
@@ -490,11 +496,11 @@ const accommodationLookupStages = [
     $project: {
       _accommodationDocs: 0,
       _meetingLocationDocs: 0,
-      _arrivalDateRaw: 0,
-      _arrivalTimeRaw: 0,
-      _arrivalParsed: 0,
-      _hasArrivalDate: 0,
-      _arrivalSortKey: 0,
+      _travelDateRaw: 0,
+      _travelTimeRaw: 0,
+      _travelParsed: 0,
+      _hasTravelDate: 0,
+      _travelSortKey: 0,
       _regUpper: 0,
       _regMatch: 0,
       _plainMatch: 0,
@@ -575,8 +581,31 @@ router.get("/list", async (req, res) => {
         { regionName: q },
         { city: q },
         { membersDesignation: q },
+        { arrivalStation: q },
+        { departureStation: q },
+        { modeOfTravel: q },
+        { departureTravelMode: q },
       ];
     }
+    const travelTab = String(req.query.travel || "").toLowerCase();
+    const sortTravelTab = travelTab === "arrival" || travelTab === "departure";
+    const sortTravel = String(req.query.sortTravel || "").toLowerCase();
+    const sortArrival = String(req.query.sortArrival || "").toLowerCase();
+    const sortByArrival =
+      !sortTravelTab && (sortArrival === "asc" || sortArrival === "desc");
+    const sortByDate = sortTravelTab || sortByArrival;
+    const dateSortDir = sortTravelTab
+      ? sortTravel === "desc"
+        ? -1
+        : 1
+      : sortArrival === "desc"
+        ? -1
+        : 1;
+    const dateSortStages = sortTravelTab
+      ? travelTab === "departure"
+        ? departureSortStages
+        : arrivalSortStages
+      : arrivalSortStages;
     // Meeting page: show not-checked-in visitors + those checked into this location.
     // Hide visitors already checked into a different meeting.
     const meetingLocationId = toObjectId(req.query.meetingLocation);
@@ -597,18 +626,15 @@ router.get("/list", async (req, res) => {
         Object.assign(filter, meetingScope);
       }
     }
-    const sortArrival = String(req.query.sortArrival || "").toLowerCase();
-    const sortByArrival = sortArrival === "asc" || sortArrival === "desc";
-    const arrivalSortDir = sortArrival === "desc" ? -1 : 1;
     const pipeline = [
       ...(Object.keys(filter).length ? [{ $match: filter }] : []),
-      ...(sortByArrival ? arrivalSortStages : registerSortStages),
+      ...(sortByDate ? dateSortStages : registerSortStages),
       {
-        $sort: sortByArrival
+        $sort: sortByDate
           ? {
-              _hasArrivalDate: -1,
-              _arrivalSortKey: arrivalSortDir,
-              createdAt: arrivalSortDir,
+              _hasTravelDate: -1,
+              _travelSortKey: dateSortDir,
+              createdAt: dateSortDir,
               _id: 1,
             }
           : {
@@ -1001,20 +1027,33 @@ router.patch("/update/:id", async (req, res) => {
   }
 });
 
-const applyVisitorAccommodation = async (row, accommodationId, note) => {
+const applyVisitorAccommodation = async (
+  row,
+  { hasAccommodation, accommodationId, note },
+) => {
   const previous = row.toObject();
-  if (accommodationId) {
-    row.hasAccommodation = true;
-    row.accommodation = accommodationId;
-    row.accommodationNote = note;
-  } else {
+  if (!hasAccommodation) {
     row.hasAccommodation = false;
     row.accommodation = null;
     row.accommodationNote = "";
+  } else {
+    row.hasAccommodation = true;
+    row.accommodation = accommodationId || null;
+    row.accommodationNote = note;
   }
   await row.save();
   const populated = await populateVisitor(Visitor.findById(row._id));
   return { previous, populated };
+};
+
+const readAccommodationRequest = (body = {}) => {
+  const accommodationId = toObjectId(body.accommodation);
+  const note = String(body.accommodationNote || "").trim();
+  const hasAccommodation =
+    body.hasAccommodation === undefined
+      ? Boolean(accommodationId)
+      : body.hasAccommodation === true || body.hasAccommodation === "true";
+  return { hasAccommodation, accommodationId, note };
 };
 
 router.patch("/accommodation/bulk", async (req, res) => {
@@ -1028,10 +1067,11 @@ router.patch("/accommodation/bulk", async (req, res) => {
       return res.status(400).json({ message: "ids array is required." });
     }
 
-    const accommodationId = toObjectId(req.body?.accommodation);
-    const note = String(req.body?.accommodationNote || "").trim();
+    const { hasAccommodation, accommodationId, note } = readAccommodationRequest(
+      req.body,
+    );
 
-    if (accommodationId) {
+    if (hasAccommodation && accommodationId) {
       const accommodation = await Accommodation.findById(accommodationId);
       if (!accommodation || accommodation.active === false) {
         return res
@@ -1047,11 +1087,11 @@ router.patch("/accommodation/bulk", async (req, res) => {
 
     const updated = [];
     for (const row of rows) {
-      const { previous, populated } = await applyVisitorAccommodation(
-        row,
+      const { previous, populated } = await applyVisitorAccommodation(row, {
+        hasAccommodation,
         accommodationId,
-        accommodationId ? note : "",
-      );
+        note: hasAccommodation ? note : "",
+      });
       await recordActivity({
         req,
         action: "update",
@@ -1064,13 +1104,17 @@ router.patch("/accommodation/bulk", async (req, res) => {
     }
 
     return res.status(200).json({
-      message: accommodationId
-        ? `Accommodation assigned to ${updated.length} visitor${
+      message: !hasAccommodation
+        ? `Accommodation removed from ${updated.length} visitor${
             updated.length === 1 ? "" : "s"
           }.`
-        : `Accommodation removed from ${updated.length} visitor${
-            updated.length === 1 ? "" : "s"
-          }.`,
+        : accommodationId
+          ? `Accommodation assigned to ${updated.length} visitor${
+              updated.length === 1 ? "" : "s"
+            }.`
+          : `Accommodation location and note reset for ${updated.length} visitor${
+              updated.length === 1 ? "" : "s"
+            }.`,
       data: updated,
       updatedCount: updated.length,
     });
@@ -1222,10 +1266,11 @@ router.patch("/accommodation/:id", async (req, res) => {
       return res.status(404).json({ message: "Visitor not found." });
     }
 
-    const accommodationId = toObjectId(req.body?.accommodation);
-    const note = String(req.body?.accommodationNote || "").trim();
+    const { hasAccommodation, accommodationId, note } = readAccommodationRequest(
+      req.body,
+    );
 
-    if (accommodationId) {
+    if (hasAccommodation && accommodationId) {
       const accommodation = await Accommodation.findById(accommodationId);
       if (!accommodation || accommodation.active === false) {
         return res
@@ -1234,11 +1279,11 @@ router.patch("/accommodation/:id", async (req, res) => {
       }
     }
 
-    const { previous, populated } = await applyVisitorAccommodation(
-      row,
+    const { previous, populated } = await applyVisitorAccommodation(row, {
+      hasAccommodation,
       accommodationId,
-      accommodationId ? note : "",
-    );
+      note: hasAccommodation ? note : "",
+    });
     await recordActivity({
       req,
       action: "update",
@@ -1248,9 +1293,11 @@ router.patch("/accommodation/:id", async (req, res) => {
       entity: populated,
     });
     return res.status(200).json({
-      message: accommodationId
-        ? "Accommodation assigned."
-        : "Accommodation removed.",
+      message: !hasAccommodation
+        ? "Accommodation removed."
+        : accommodationId
+          ? "Accommodation assigned."
+          : "Accommodation location and note reset.",
       data: toPlainVisitor(populated),
     });
   } catch (error) {

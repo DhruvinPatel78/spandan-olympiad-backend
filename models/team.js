@@ -14,6 +14,16 @@ const caretakerSchema = new mongoose.Schema(
   {
     name: { type: String, default: "", trim: true },
     number: { type: String, default: "", trim: true },
+    tShirtSize: {
+      type: String,
+      enum: [...Player.T_SHIRT_SIZES, ""],
+      default: "",
+    },
+    tShirtQuantity: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
   },
   { _id: false },
 );
@@ -72,14 +82,6 @@ const teamSchema = new mongoose.Schema(
       default: 1,
     },
     caretakers: { type: [caretakerSchema], default: [] },
-    dateOfArrival: { type: String, default: "", trim: true },
-    timeOfArrival: { type: String, default: "", trim: true },
-    modeOfTravel: { type: String, default: "", trim: true },
-    arrivalStation: { type: String, default: "", trim: true },
-    dateOfDeparture: { type: String, default: "", trim: true },
-    timeOfDeparture: { type: String, default: "", trim: true },
-    departureTravelMode: { type: String, default: "", trim: true },
-    departureStation: { type: String, default: "", trim: true },
     players: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -153,6 +155,35 @@ Team.migrateContactPersonToManager = async () => {
     console.log(`Copied contact person to manager for ${teams.length} team(s)`);
   } catch (error) {
     console.error("Manager migration failed:", error.message);
+  }
+};
+
+const TEAM_TRAVEL_FIELDS = [
+  "dateOfArrival",
+  "timeOfArrival",
+  "modeOfTravel",
+  "arrivalStation",
+  "dateOfDeparture",
+  "timeOfDeparture",
+  "departureTravelMode",
+  "departureStation",
+];
+
+Team.migrateRemoveTravelFields = async () => {
+  try {
+    const result = await Team.collection.updateMany(
+      {
+        $or: TEAM_TRAVEL_FIELDS.map((field) => ({ [field]: { $exists: true } })),
+      },
+      {
+        $unset: Object.fromEntries(TEAM_TRAVEL_FIELDS.map((field) => [field, ""])),
+      },
+    );
+    if (result.modifiedCount) {
+      console.log(`Removed travel fields from ${result.modifiedCount} team(s)`);
+    }
+  } catch (error) {
+    console.error("Team travel field removal failed:", error.message);
   }
 };
 

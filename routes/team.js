@@ -118,14 +118,29 @@ const attachRegionConvenors = async (teams) => {
 
 const capitalName = (value) => String(value || "").trim().toUpperCase();
 
+const caretakerShirtQuantity = (value) => {
+  const rawCount = Number(value);
+  return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
+};
+
+const isEmptyCaretaker = (item) =>
+  !item?.name && !item?.number && !item?.tShirtSize;
+
 const normalizeCaretakers = (value) => {
   if (!Array.isArray(value)) return [];
   return value
-    .map((item) => ({
-      name: capitalName(item?.name || ""),
-      number: String(item?.number || "").trim(),
-    }))
-    .filter((item) => item.name || item.number);
+    .map((item) => {
+      const tShirtSize = String(item?.tShirtSize || "")
+        .trim()
+        .toUpperCase();
+      return {
+        name: capitalName(item?.name || ""),
+        number: String(item?.number || "").trim(),
+        tShirtSize,
+        tShirtQuantity: tShirtSize ? caretakerShirtQuantity(item?.tShirtQuantity) : 1,
+      };
+    })
+    .filter((item) => !isEmptyCaretaker(item));
 };
 
 const withFreshFileUrls = (team) => {
@@ -173,14 +188,6 @@ const withFreshFileUrls = (team) => {
     Math.floor(Number(data.coachTShirtQuantity) || 1),
   );
   data.caretakers = normalizeCaretakers(data.caretakers);
-  data.dateOfArrival = String(data.dateOfArrival || "").trim();
-  data.timeOfArrival = String(data.timeOfArrival || "").trim();
-  data.modeOfTravel = String(data.modeOfTravel || "").trim();
-  data.arrivalStation = String(data.arrivalStation || "").trim();
-  data.dateOfDeparture = String(data.dateOfDeparture || "").trim();
-  data.timeOfDeparture = String(data.timeOfDeparture || "").trim();
-  data.departureTravelMode = String(data.departureTravelMode || "").trim();
-  data.departureStation = String(data.departureStation || "").trim();
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
       if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
@@ -274,14 +281,6 @@ const pickBaseTeamFields = (body = {}) => ({
     return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
   })(),
   caretakers: normalizeCaretakers(body.caretakers),
-  dateOfArrival: String(body.dateOfArrival || "").trim(),
-  timeOfArrival: String(body.timeOfArrival || "").trim(),
-  modeOfTravel: String(body.modeOfTravel || "").trim(),
-  arrivalStation: String(body.arrivalStation || "").trim(),
-  dateOfDeparture: String(body.dateOfDeparture || "").trim(),
-  timeOfDeparture: String(body.timeOfDeparture || "").trim(),
-  departureTravelMode: String(body.departureTravelMode || "").trim(),
-  departureStation: String(body.departureStation || "").trim(),
   players: normalizePlayers(body),
   photo: normalizeFileRef(body.photo),
 });
@@ -343,15 +342,28 @@ const validateTeam = async (fields) => {
     return "Coach t-shirt quantity must be at least 1.";
   }
   for (const caretaker of fields.caretakers || []) {
-    if (!caretaker.name) return "Caretaker name is required.";
-    if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(caretaker.number)) {
+    if (
+      caretaker.number &&
+      !/^(\+\d{1,3}[- ]?)?\d{10}$/.test(caretaker.number)
+    ) {
       return "Enter a valid caretaker number.";
     }
-  }
-  if (fields.hasAccommodation) {
-    if (!fields.accommodation) {
-      return "Select an accommodation.";
+    if (
+      caretaker.tShirtSize &&
+      !Player.T_SHIRT_SIZES.includes(caretaker.tShirtSize)
+    ) {
+      return "Invalid caretaker t-shirt size.";
     }
+    if (
+      caretaker.tShirtSize &&
+      (!Number.isFinite(caretaker.tShirtQuantity) ||
+        caretaker.tShirtQuantity < 1 ||
+        !Number.isInteger(caretaker.tShirtQuantity))
+    ) {
+      return "Caretaker t-shirt quantity must be at least 1.";
+    }
+  }
+  if (fields.hasAccommodation && fields.accommodation) {
     const accommodation = await Accommodation.findById(
       fields.accommodation,
     ).select("active");
@@ -443,6 +455,8 @@ router.get("/list", async (req, res) => {
         { managerNumber: new RegExp(q, "i") },
         { coachName: new RegExp(q, "i") },
         { coachNumber: new RegExp(q, "i") },
+        { "caretakers.name": new RegExp(q, "i") },
+        { "caretakers.number": new RegExp(q, "i") },
         ...(matchingSports.length
           ? [{ sport: { $in: matchingSports.map((s) => s._id) } }]
           : []),
@@ -636,9 +650,17 @@ router.patch("/accommodation/:id", async (req, res) => {
 
     const accommodationId = toObjectId(req.body?.accommodation);
     const note = String(req.body?.accommodationNote || "").trim();
+    const hasAccommodation =
+      req.body?.hasAccommodation === undefined
+        ? Boolean(accommodationId)
+        : toBoolean(req.body.hasAccommodation);
 
     const previous = row.toObject();
-    if (accommodationId) {
+    if (!hasAccommodation) {
+      row.hasAccommodation = false;
+      row.accommodation = null;
+      row.accommodationNote = "";
+    } else if (accommodationId) {
       const accommodation = await Accommodation.findById(accommodationId);
       if (!accommodation || accommodation.active === false) {
         return res
@@ -649,9 +671,9 @@ router.patch("/accommodation/:id", async (req, res) => {
       row.accommodation = accommodationId;
       row.accommodationNote = note;
     } else {
-      row.hasAccommodation = false;
+      row.hasAccommodation = true;
       row.accommodation = null;
-      row.accommodationNote = "";
+      row.accommodationNote = note;
     }
     await row.save();
 
@@ -665,7 +687,11 @@ router.patch("/accommodation/:id", async (req, res) => {
       entity: populated,
     });
     return res.status(200).json({
-      message: accommodationId ? "Accommodation assigned." : "Accommodation removed.",
+      message: !hasAccommodation
+        ? "Accommodation removed."
+        : accommodationId
+          ? "Accommodation assigned."
+          : "Accommodation location and note reset.",
       data: withFreshFileUrls(populated),
     });
   } catch (error) {

@@ -1,0 +1,270 @@
+const express = require("express");
+const Travel = require("../models/travel");
+const { verifyToken, errorCheck } = require("../utils/auth");
+const { applyIdsFilter } = require("../utils/idsFilter");
+const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const { isAdmin, canManageAccommodation } = require("../utils/roles");
+
+const router = express.Router();
+
+const REGION_LABELS = {
+  TAP: "TAP - TELANGANA AP REGION",
+  CGR: "CGR - CHHATTISGRAH REGION",
+  NCR: "NCR - NAVCHETAN REGION",
+  DKR: "DKR - DAKSHIN KARNATAKA REGION",
+  KCR: "KCR - KUTCH REGION",
+  MPR: "MPR - MADHYA PRADESH REGION",
+  MMR: "MMR - MADHYA MAHARASHTRA REGION",
+  KVR: "KVR - KARNAVATI REGION",
+  MUR: "MUR - MUMBAI REGION",
+  SBR: "SBR - SABAR REGION",
+  UBR: "UBR - UTTAR BHARAT REGION",
+  ORR: "ORR - ORISSA REGION",
+  SVR: "SVR - SWAMI VIVEKANAND REGION",
+  SPR: "SPR - SARDAR PATEL REGION",
+  DBR: "DBR - DAKSHIN BHARAT REGION",
+  VDR: "VDR - VIDARBH REGION",
+  UGR: "UGR - UTTAR GUJARAT REGION",
+  FRR: "FRR - FOREIGN REGION",
+  CSR: "CSR - SHREE CHHATRAPATI SHIVAJI MAHARAJ REGION",
+  DMG: "DMG - DAKSHIN MAHARASHTRA GOA REGION",
+  DGR: "DGR - DAKSHIN GUJARAT REGION",
+  UKR: "UKR - UTTAR KARNATAKA REGION",
+  SUR: "SUR - SAURASHTRA REGION",
+  KPR: "KPR - KUTCH PURVA REGION",
+};
+
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const queryList = (value) => {
+  if (value === undefined || value === null || value === "") return [];
+  const list = Array.isArray(value) ? value : String(value).split(",");
+  return list.map((item) => String(item).trim()).filter(Boolean);
+};
+
+const toIsoDate = (value) => {
+  const text = String(value || "").trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return text;
+  const dmy = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+  if (!dmy) return "";
+  const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+  return `${year}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+};
+
+const toTime = (value) => {
+  const text = String(value || "").trim();
+  const match = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return "";
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return "";
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+};
+
+const pickFields = (body = {}) => ({
+  direction: String(body.direction || "").trim().toLowerCase(),
+  region: String(body.region || "").trim().toUpperCase(),
+  modeOfTravel: String(body.modeOfTravel || "").trim(),
+  date: toIsoDate(body.date),
+  time: toTime(body.time),
+  station: String(body.station || "").trim(),
+  remarks: String(body.remarks || "").trim(),
+});
+
+const validateFields = (fields) => {
+  if (fields.direction !== "arrival" && fields.direction !== "departure") {
+    return "Travel type must be arrival or departure.";
+  }
+  if (!fields.region) return "Region is required.";
+  if (!Travel.REGION_CODES.includes(fields.region)) {
+    return "Select a valid region.";
+  }
+  if (!fields.modeOfTravel) return "Mode of travel is required.";
+  if (!Travel.TRAVEL_MODES.includes(fields.modeOfTravel)) {
+    return "Select a valid mode of travel.";
+  }
+  if (!fields.date) return "Date is required.";
+  if (!fields.time) return "Time is required.";
+  return null;
+};
+
+const toPublic = (row) => {
+  const data = typeof row?.toJSON === "function" ? row.toJSON() : { ...row };
+  if (data._id) {
+    data.id = String(data._id);
+    delete data._id;
+  }
+  delete data.__v;
+  data.remarks = data.remarks || "";
+  data.station = data.station || "";
+  return data;
+};
+
+router.use(verifyToken());
+
+router.get("/list", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const skip = (page - 1) * limit;
+    const filter = {};
+    applyIdsFilter(filter, req.query.ids);
+    const direction = String(req.query.direction || req.query.travel || "")
+      .trim()
+      .toLowerCase();
+    if (direction === "arrival" || direction === "departure") {
+      filter.direction = direction;
+    }
+    const regions = queryList(req.query.region).map((item) => item.toUpperCase());
+    if (regions.length) filter.region = { $in: regions };
+    const modes = queryList(req.query.modeOfTravel);
+    if (modes.length) filter.modeOfTravel = { $in: modes };
+    const date = toIsoDate(req.query.date);
+    if (date) filter.date = date;
+    if (req.query.q) {
+      const raw = String(req.query.q).trim();
+      const q = new RegExp(escapeRegex(raw), "i");
+      const matchedRegions = Object.entries(REGION_LABELS)
+        .filter(([, label]) => q.test(label))
+        .map(([code]) => code);
+      filter.$or = [
+        { region: q },
+        { modeOfTravel: q },
+        { date: q },
+        { time: q },
+        { station: q },
+        { remarks: q },
+        ...(matchedRegions.length ? [{ region: { $in: matchedRegions } }] : []),
+      ];
+    }
+    const [total, data] = await Promise.all([
+      Object.keys(filter).length
+        ? Travel.countDocuments(filter)
+        : Travel.estimatedDocumentCount(),
+      Travel.find(filter)
+        .sort({ date: 1, time: 1, createdAt: 1, _id: 1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
+    return res.status(200).json({
+      total,
+      page,
+      totalPages: Math.ceil(total / limit) || 1,
+      data: data.map(toPublic),
+    });
+  } catch (error) {
+    console.error("travel list failed", error);
+    return res.status(500).json({ message: "Could not load travel records." });
+  }
+});
+
+router.post("/add", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const fields = pickFields(req.body);
+    const invalid = validateFields(fields);
+    if (invalid) {
+      return res.status(400).json({ message: invalid });
+    }
+    const created = await Travel.create({
+      ...fields,
+      createdBy: req.user.id,
+    });
+    await recordActivity({
+      req,
+      action: "create",
+      entityType: "travel",
+      entity: created,
+      next: created,
+    });
+    return res.status(201).json({
+      message: "Travel record created.",
+      data: toPublic(created),
+    });
+  } catch (error) {
+    console.error("travel add failed", error);
+    return res.status(500).json({ message: "Could not create travel record." });
+  }
+});
+
+router.patch("/update/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isAdmin(req.user.role)) {
+    return res.status(403).json({ message: "Admin access required." });
+  }
+  try {
+    const row = await Travel.findById(req.params.id);
+    if (!row) {
+      return res.status(404).json({ message: "Travel record not found." });
+    }
+    const previous = row.toObject();
+    const has = (key) => Object.prototype.hasOwnProperty.call(req.body, key);
+    const fields = pickFields({
+      direction: has("direction") ? req.body.direction : row.direction,
+      region: has("region") ? req.body.region : row.region,
+      modeOfTravel: has("modeOfTravel")
+        ? req.body.modeOfTravel
+        : row.modeOfTravel,
+      date: has("date") ? req.body.date : row.date,
+      time: has("time") ? req.body.time : row.time,
+      station: has("station") ? req.body.station : row.station,
+      remarks: has("remarks") ? req.body.remarks : row.remarks,
+    });
+    const invalid = validateFields(fields);
+    if (invalid) {
+      return res.status(400).json({ message: invalid });
+    }
+    Object.assign(row, fields);
+    await row.save();
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "travel",
+      previous,
+      next: row,
+      entity: row,
+    });
+    return res.status(200).json({
+      message: "Travel record updated.",
+      data: toPublic(row),
+    });
+  } catch (error) {
+    console.error("travel update failed", error);
+    return res.status(500).json({ message: "Could not update travel record." });
+  }
+});
+
+router.delete("/delete", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isAdmin(req.user.role)) {
+    return res.status(403).json({ message: "Admin access required." });
+  }
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    if (!ids.length) {
+      return res.status(400).json({ message: "ids array is required." });
+    }
+    const rows = await Travel.find({ _id: { $in: ids } });
+    const result = await Travel.deleteMany({ _id: { $in: ids } });
+    await recordActivityMany(req, "delete", "travel", rows);
+    return res.status(200).json({
+      message: "Travel records deleted.",
+      deletedCount: result.deletedCount,
+    });
+  } catch (error) {
+    console.error("travel delete failed", error);
+    return res.status(500).json({ message: "Could not delete travel records." });
+  }
+});
+
+module.exports = router;

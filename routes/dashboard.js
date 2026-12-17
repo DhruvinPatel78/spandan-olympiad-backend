@@ -7,6 +7,7 @@ const User = require("../models/user");
 const ActivityLog = require("../models/activityLog");
 const Visitor = require("../models/visitor");
 const SportsConvenor = require("../models/sportsConvenor");
+const Travel = require("../models/travel");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const {
   isAdmin,
@@ -41,6 +42,7 @@ router.get("/summary", async (req, res) => {
       users,
       logs,
       sportsConvenors,
+      travel,
     ] = await Promise.all([
       staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
       lodging ? Team.estimatedDocumentCount() : Promise.resolve(null),
@@ -62,6 +64,7 @@ router.get("/summary", async (req, res) => {
       staff ? User.estimatedDocumentCount() : Promise.resolve(null),
       admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
       staff ? SportsConvenor.estimatedDocumentCount() : Promise.resolve(null),
+      lodging ? Travel.estimatedDocumentCount() : Promise.resolve(null),
     ]);
     const visitorTypes = lodging
       ? {
@@ -88,6 +91,7 @@ router.get("/summary", async (req, res) => {
         users,
         logs,
         sportsConvenors,
+        travel,
       },
     });
   } catch (error) {
