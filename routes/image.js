@@ -89,6 +89,7 @@ router.post(
         folder,
         filename: req.body?.filename,
         exactName: hasCustomName,
+        compress: folder !== "player_images" && folder !== "team_images",
       });
 
       return res.status(200).json({

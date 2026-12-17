@@ -330,6 +330,7 @@ router.post(
         folder: "player_images",
         filename: playerPhotoFileName(player),
         exactName: true,
+        compress: false,
       });
 
       const updated = await Player.findOneAndUpdate(

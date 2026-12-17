@@ -44,12 +44,14 @@ const storeUploadedImage = async ({
   folder,
   filename,
   exactName = false,
+  compress = true,
 }) => {
   let storedName = sanitizeFilename(filename, originalname);
   let body = await fs.promises.readFile(filePath);
   let contentType = mimetype || "application/octet-stream";
 
-  if (isImageMime(mimetype)) {
+  // Temporary: player photos skip compression so the original quality is stored.
+  if (compress && isImageMime(mimetype)) {
     try {
       const optimized = await convertToModernFormat(body, mimetype);
       body = optimized.body;
