@@ -30,7 +30,7 @@ const REGION_CODES = [
 
 const sportsConvenorSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true },
+    name: { type: String, default: "", trim: true },
     region: {
       type: String,
       required: true,
@@ -38,7 +38,7 @@ const sportsConvenorSchema = new mongoose.Schema(
       uppercase: true,
       enum: REGION_CODES,
     },
-    contactNumber: { type: String, required: true, trim: true },
+    contactNumber: { type: String, default: "", trim: true },
     designation: { type: String, default: "", trim: true },
     familyId: { type: String, default: "", trim: true },
     yskNo: { type: String, default: "", trim: true },

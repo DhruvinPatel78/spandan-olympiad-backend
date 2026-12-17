@@ -1,0 +1,378 @@
+const express = require("express");
+const crypto = require("crypto");
+const fs = require("fs");
+const mongoose = require("mongoose");
+const multer = require("multer");
+const RegionMediaLink = require("../models/regionMediaLink");
+const Team = require("../models/team");
+const Player = require("../models/player");
+const { verifyToken, errorCheck } = require("../utils/auth");
+const { isAdmin } = require("../utils/roles");
+const { resolveFileUrl } = require("../utils/r2");
+const { storeUploadedImage, deleteStoredImage } = require("../utils/storeImage");
+
+const router = express.Router();
+
+const REGION_CODES = new Set([
+  "CENTRAL",
+  "TAP",
+  "CGR",
+  "NCR",
+  "DKR",
+  "KCR",
+  "MPR",
+  "MMR",
+  "KVR",
+  "MUR",
+  "SBR",
+  "UBR",
+  "ORR",
+  "SVR",
+  "SPR",
+  "DBR",
+  "VDR",
+  "UGR",
+  "FRR",
+  "CSR",
+  "DMG",
+  "DGR",
+  "UKR",
+  "SUR",
+  "KPR",
+]);
+
+const upload = multer({
+  storage: multer.diskStorage({}),
+  limits: { fileSize: 20 * 1024 * 1024 },
+});
+
+const removeTempFile = (filePath) => {
+  if (!filePath) return;
+  fs.unlink(filePath, () => {});
+};
+
+const playerName = (player) =>
+  [player?.firstName, player?.middleName, player?.lastName]
+    .map((part) => String(part || "").trim())
+    .filter(Boolean)
+    .join(" ") || "Player";
+
+const photoPayload = (photo) => {
+  const awsId = String(photo?.awsId || "").trim();
+  const url = awsId ? resolveFileUrl(awsId) || String(photo?.url || "").trim() : String(photo?.url || "").trim();
+  return url ? { url, name: String(photo?.name || "").trim() } : null;
+};
+
+const hasPhoto = (photo) => Boolean(photoPayload(photo));
+
+// Same parts and order as the regular player photo upload.
+const sanitizeNamePart = (value) =>
+  String(value || "")
+    .trim()
+    .replace(/\s+/g, "_")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+
+const playerPhotoFileName = (player) =>
+  [
+    sanitizeNamePart(String(player?.firstName || "").toUpperCase()),
+    sanitizeNamePart(String(player?.middleName || "").toUpperCase()),
+    sanitizeNamePart(String(player?.lastName || "").toUpperCase()),
+    sanitizeNamePart(player?.region),
+    sanitizeNamePart(player?.familyId),
+    sanitizeNamePart(player?.yskNo),
+  ]
+    .filter(Boolean)
+    .join("_");
+
+const findLink = async (token) => {
+  const value = String(token || "").trim();
+  if (!/^[a-f0-9]{32,64}$/i.test(value)) return null;
+  return RegionMediaLink.findOne({ token: value }).lean();
+};
+
+const regionTeamFilter = (region) => ({
+  active: { $ne: false },
+  region: new RegExp(`^${String(region).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+});
+
+const regionPhotoCounts = async () => {
+  const counts = {};
+  REGION_CODES.forEach((region) => {
+    counts[region] = { uploaded: 0, total: 0 };
+  });
+
+  const teams = await Team.find({ active: { $ne: false } })
+    .select("region players")
+    .lean();
+  const playerIdsByRegion = new Map();
+  teams.forEach((team) => {
+    const region = String(team.region || "").trim().toUpperCase();
+    if (!counts[region]) return;
+    if (!playerIdsByRegion.has(region)) playerIdsByRegion.set(region, new Set());
+    (Array.isArray(team.players) ? team.players : []).forEach((id) => {
+      if (id) playerIdsByRegion.get(region).add(String(id));
+    });
+  });
+
+  const playerIds = [
+    ...new Set([...playerIdsByRegion.values()].flatMap((ids) => [...ids])),
+  ];
+  const players = playerIds.length
+    ? await Player.find({ _id: { $in: playerIds } }).select("photo").lean()
+    : [];
+  const photoById = new Map(
+    players.map((player) => [String(player._id), hasPhoto(player.photo)]),
+  );
+
+  playerIdsByRegion.forEach((ids, region) => {
+    let uploaded = 0;
+    let total = 0;
+    ids.forEach((id) => {
+      if (!photoById.has(id)) return;
+      total += 1;
+      if (photoById.get(id)) uploaded += 1;
+    });
+    counts[region] = { uploaded, total };
+  });
+
+  return counts;
+};
+
+const mediaLinkList = async () => {
+  const [links, counts] = await Promise.all([
+    RegionMediaLink.find({}).select("region token").lean(),
+    regionPhotoCounts(),
+  ]);
+  return {
+    data: links.map((link) => ({
+      region: link.region,
+      token: link.token,
+    })),
+    counts,
+  };
+};
+
+router.get("/list", verifyToken(), async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isAdmin(req.user.role)) {
+    return res.status(403).json({ message: "Admin access required." });
+  }
+  try {
+    return res.status(200).json(await mediaLinkList());
+  } catch (error) {
+    console.error("region media list failed", error);
+    return res.status(500).json({ message: "Could not load media links." });
+  }
+});
+
+router.post("/generate", verifyToken(), async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isAdmin(req.user.role)) {
+    return res.status(403).json({ message: "Admin access required." });
+  }
+  try {
+    const existing = await RegionMediaLink.find({}).select("region token").lean();
+    const have = new Set(existing.map((link) => link.region));
+    const missing = [...REGION_CODES].filter((region) => !have.has(region));
+    if (missing.length) {
+      await RegionMediaLink.insertMany(
+        missing.map((region) => ({
+          region,
+          token: crypto.randomBytes(16).toString("hex"),
+          createdBy: req.user.id,
+        })),
+        { ordered: false },
+      );
+    }
+    return res.status(200).json(await mediaLinkList());
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(200).json(await mediaLinkList());
+    }
+    console.error("region media generate failed", error);
+    return res.status(500).json({ message: "Could not generate the links." });
+  }
+});
+
+router.get("/public/:token", async (req, res) => {
+  try {
+    const link = await findLink(req.params.token);
+    if (!link) {
+      return res.status(404).json({ message: "This link is not valid." });
+    }
+    const teams = await Team.find(regionTeamFilter(link.region))
+      .select("teamName teamType sport players")
+      .populate({ path: "sport", select: "sportName" })
+      .sort({ teamName: 1 })
+      .lean();
+    return res.status(200).json({
+      data: {
+        region: link.region,
+        teams: teams.map((team) => ({
+          id: String(team._id),
+          teamName: team.teamName,
+          teamType: team.teamType,
+          sportName:
+            team.sport && typeof team.sport === "object"
+              ? team.sport.sportName || ""
+              : "",
+          playerCount: Array.isArray(team.players) ? team.players.length : 0,
+        })),
+      },
+    });
+  } catch (error) {
+    console.error("public media teams failed", error);
+    return res.status(500).json({ message: "Could not load teams." });
+  }
+});
+
+router.get("/public/:token/teams/:teamId", async (req, res) => {
+  try {
+    const link = await findLink(req.params.token);
+    if (!link) {
+      return res.status(404).json({ message: "This link is not valid." });
+    }
+    if (!mongoose.Types.ObjectId.isValid(req.params.teamId)) {
+      return res.status(404).json({ message: "Team not found." });
+    }
+    const team = await Team.findOne({
+      _id: req.params.teamId,
+      ...regionTeamFilter(link.region),
+    })
+      .select("teamName players")
+      .populate({
+        path: "players",
+        select: "firstName middleName lastName photo",
+      })
+      .lean();
+    if (!team) {
+      return res.status(404).json({ message: "Team not found." });
+    }
+    const players = (Array.isArray(team.players) ? team.players : [])
+      .filter((player) => player && typeof player === "object")
+      .map((player) => ({
+        id: String(player._id),
+        name: playerName(player),
+        photo: photoPayload(player.photo),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return res.status(200).json({
+      data: {
+        region: link.region,
+        team: { id: String(team._id), teamName: team.teamName },
+        players,
+      },
+    });
+  } catch (error) {
+    console.error("public media team failed", error);
+    return res.status(500).json({ message: "Could not load team." });
+  }
+});
+
+router.post(
+  "/public/:token/teams/:teamId/players/:playerId/photo",
+  (req, res, next) => {
+    upload.single("image")(req, res, (err) => {
+      if (!err) return next();
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(400).json({ message: "File must be 20 MB or smaller." });
+      }
+      return res.status(400).json({ message: "Could not upload file." });
+    });
+  },
+  async (req, res) => {
+    const file = req?.file;
+    try {
+      const link = await findLink(req.params.token);
+      if (!link) {
+        return res.status(404).json({ message: "This link is not valid." });
+      }
+      if (
+        !mongoose.Types.ObjectId.isValid(req.params.teamId) ||
+        !mongoose.Types.ObjectId.isValid(req.params.playerId)
+      ) {
+        return res.status(404).json({ message: "Player not found." });
+      }
+      if (!file?.path) {
+        return res.status(400).json({ message: "Please choose a photo." });
+      }
+      if (!String(file.mimetype || "").startsWith("image/")) {
+        return res.status(400).json({ message: "Please choose an image file." });
+      }
+
+      const team = await Team.findOne({
+        _id: req.params.teamId,
+        ...regionTeamFilter(link.region),
+        players: req.params.playerId,
+      })
+        .select("_id")
+        .lean();
+      if (!team) {
+        return res.status(404).json({ message: "Player not found." });
+      }
+
+      const player = await Player.findById(req.params.playerId)
+        .select("photo firstName middleName lastName region familyId yskNo")
+        .lean();
+      if (!player) {
+        return res.status(404).json({ message: "Player not found." });
+      }
+      if (hasPhoto(player.photo)) {
+        return res.status(409).json({ message: "This player photo is already uploaded." });
+      }
+
+      const stored = await storeUploadedImage({
+        filePath: file.path,
+        originalname: file.originalname,
+        mimetype: file.mimetype,
+        folder: "player_images",
+        filename: playerPhotoFileName(player),
+        exactName: true,
+      });
+
+      const updated = await Player.findOneAndUpdate(
+        {
+          _id: req.params.playerId,
+          $or: [
+            { "photo.awsId": { $exists: false } },
+            { "photo.awsId": null },
+            { "photo.awsId": "" },
+          ],
+        },
+        {
+          $set: {
+            photo: {
+              url: stored.url,
+              name: stored.name,
+              awsId: stored.awsId,
+            },
+          },
+        },
+        { new: true },
+      ).select("photo");
+
+      if (!updated) {
+        const current = await Player.findById(req.params.playerId)
+          .select("photo.awsId")
+          .lean();
+        if (String(current?.photo?.awsId || "") !== stored.awsId) {
+          await deleteStoredImage(stored.awsId).catch(() => null);
+        }
+        return res.status(409).json({ message: "This player photo is already uploaded." });
+      }
+
+      return res.status(200).json({
+        data: { photo: photoPayload(updated.photo) },
+      });
+    } catch (error) {
+      console.error("public media photo failed", error);
+      return res.status(500).json({ message: "Could not upload photo." });
+    } finally {
+      removeTempFile(file?.path);
+    }
+  },
+);
+
+module.exports = router;

@@ -67,6 +67,10 @@ const FIELD_LABELS = {
   timeOfArrival: "Time of arrival",
   modeOfTravel: "Arrival mode of travel",
   arrivalStation: "Arrival station",
+  direction: "Travel type",
+  date: "Date",
+  time: "Time",
+  station: "Station",
   dateOfDeparture: "Date of departure",
   timeOfDeparture: "Time of departure",
   departureTravelMode: "Departure travel mode",
@@ -304,6 +308,13 @@ const displayValue = async (field, value) => {
   if (emptyValue(value)) return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value instanceof Date) return formatDateTime(value) || value.toISOString();
+  if (
+    field === "time" ||
+    field === "timeOfArrival" ||
+    field === "timeOfDeparture"
+  ) {
+    return formatTravelLogTime(value) || "—";
+  }
 
   const Model = LOOKUP_MODELS[field];
   if (Array.isArray(value)) {
@@ -361,6 +372,11 @@ const getEntityLabel = (entityType, doc) => {
   if (entityType === "sport") return String(doc.sportName || "").trim();
   if (entityType === "accommodation") return String(doc.name || "").trim();
   if (entityType === "sportsConvenor") return String(doc.name || "").trim();
+  if (entityType === "travel") {
+    const kind = String(doc.direction || "").trim();
+    const when = [doc.date, formatTravelLogTime(doc.time)].filter(Boolean).join(" ");
+    return [kind, doc.region, when, doc.station].filter(Boolean).join(" · ");
+  }
   if (entityType === "event") return String(doc.eventName || "").trim();
   if (entityType === "visitor") {
     return (
@@ -389,6 +405,18 @@ const formatDateTime = (date) => {
   return `${pad(parsed.getDate())}/${pad(parsed.getMonth() + 1)}/${parsed.getFullYear()} ${pad(
     parsed.getHours(),
   )}:${pad(parsed.getMinutes())}`;
+};
+
+const formatTravelLogTime = (value) => {
+  const text = String(value || "").trim();
+  const match = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return text;
+  const hours24 = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours24 > 23 || minutes > 59) return text;
+  const meridiem = hours24 >= 12 ? "PM" : "AM";
+  const hours12 = hours24 % 12 || 12;
+  return `${String(hours12).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${meridiem}`;
 };
 
 const buildSummary = ({
