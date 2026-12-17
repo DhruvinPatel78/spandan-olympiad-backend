@@ -44,12 +44,13 @@ const storeUploadedImage = async ({
   folder,
   filename,
   exactName = false,
+  compress = true,
 }) => {
   let storedName = sanitizeFilename(filename, originalname);
   let body = await fs.promises.readFile(filePath);
   let contentType = mimetype || "application/octet-stream";
 
-  if (isImageMime(mimetype)) {
+  if (compress && isImageMime(mimetype)) {
     try {
       const optimized = await convertToModernFormat(body, mimetype);
       body = optimized.body;
@@ -95,6 +96,82 @@ const storeUploadedImage = async ({
   };
 };
 
+const PLAYER_HD_FOLDER = "player_images_HD";
+const TEAM_HD_FOLDER = "team_images_HD";
+
+// Compressed photo stays in player_images. The original upload is kept beside it.
+const storePlayerPhotos = async ({
+  filePath,
+  originalname,
+  mimetype,
+  filename,
+  exactName = false,
+}) => {
+  const requestedName =
+    String(filename || "").trim() ||
+    path.basename(originalname || "photo", path.extname(originalname || ""));
+  const photo = await storeUploadedImage({
+    filePath,
+    originalname,
+    mimetype,
+    folder: "player_images",
+    filename: requestedName.toUpperCase(),
+    exactName,
+  });
+
+  try {
+    const base = path.basename(photo.name, path.extname(photo.name));
+    const photoHd = await storeUploadedImage({
+      filePath,
+      originalname,
+      mimetype,
+      folder: PLAYER_HD_FOLDER,
+      filename: base,
+      exactName: true,
+      compress: false,
+    });
+    return { photo, photoHd };
+  } catch (error) {
+    await deleteStoredImage(photo.awsId).catch(() => null);
+    throw error;
+  }
+};
+
+// Compressed team photo stays in team_images. The uploaded crop is kept beside it.
+const storeTeamPhotos = async ({
+  filePath,
+  originalname,
+  mimetype,
+  filename,
+  exactName = false,
+}) => {
+  const photo = await storeUploadedImage({
+    filePath,
+    originalname,
+    mimetype,
+    folder: "team_images",
+    filename,
+    exactName,
+  });
+
+  try {
+    const base = path.basename(photo.name, path.extname(photo.name));
+    const photoHd = await storeUploadedImage({
+      filePath,
+      originalname,
+      mimetype,
+      folder: TEAM_HD_FOLDER,
+      filename: base,
+      exactName: true,
+      compress: false,
+    });
+    return { photo, photoHd };
+  } catch (error) {
+    await deleteStoredImage(photo.awsId).catch(() => null);
+    throw error;
+  }
+};
+
 const deleteStoredImage = async (awsId) => {
   const key = String(awsId || "").trim().replace(/^\//, "");
   if (!key) return;
@@ -110,5 +187,9 @@ module.exports = {
   LOCAL_UPLOAD_DIR,
   sanitizeFilename,
   storeUploadedImage,
+  storePlayerPhotos,
+  storeTeamPhotos,
   deleteStoredImage,
+  PLAYER_HD_FOLDER,
+  TEAM_HD_FOLDER,
 };

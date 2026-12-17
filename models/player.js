@@ -57,6 +57,7 @@ const playerSchema = new mongoose.Schema(
     region: { type: String, required: true, trim: true },
     council: { type: String, required: true, trim: true },
     photo: { type: fileRefSchema, default: () => ({}) },
+    photoHd: { type: fileRefSchema, default: () => ({}) },
     aadharCard: { type: fileRefSchema, default: () => ({}) },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
