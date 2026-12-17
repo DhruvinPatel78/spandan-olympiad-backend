@@ -9,7 +9,7 @@ const Player = require("../models/player");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { isAdmin } = require("../utils/roles");
 const { resolveFileUrl } = require("../utils/r2");
-const { storeUploadedImage, deleteStoredImage } = require("../utils/storeImage");
+const { storePlayerPhotos, deleteStoredImage } = require("../utils/storeImage");
 
 const router = express.Router();
 
@@ -76,15 +76,16 @@ const sanitizeNamePart = (value) =>
 
 const playerPhotoFileName = (player) =>
   [
-    sanitizeNamePart(String(player?.firstName || "").toUpperCase()),
-    sanitizeNamePart(String(player?.middleName || "").toUpperCase()),
-    sanitizeNamePart(String(player?.lastName || "").toUpperCase()),
+    sanitizeNamePart(player?.firstName),
+    sanitizeNamePart(player?.middleName),
+    sanitizeNamePart(player?.lastName),
     sanitizeNamePart(player?.region),
     sanitizeNamePart(player?.familyId),
     sanitizeNamePart(player?.yskNo),
   ]
     .filter(Boolean)
-    .join("_");
+    .join("_")
+    .toUpperCase();
 
 const findLink = async (token) => {
   const value = String(token || "").trim();
@@ -323,11 +324,10 @@ router.post(
         return res.status(409).json({ message: "This player photo is already uploaded." });
       }
 
-      const stored = await storeUploadedImage({
+      const stored = await storePlayerPhotos({
         filePath: file.path,
         originalname: file.originalname,
         mimetype: file.mimetype,
-        folder: "player_images",
         filename: playerPhotoFileName(player),
         exactName: true,
       });
@@ -344,9 +344,14 @@ router.post(
         {
           $set: {
             photo: {
-              url: stored.url,
-              name: stored.name,
-              awsId: stored.awsId,
+              url: stored.photo.url,
+              name: stored.photo.name,
+              awsId: stored.photo.awsId,
+            },
+            photoHd: {
+              url: stored.photoHd.url,
+              name: stored.photoHd.name,
+              awsId: stored.photoHd.awsId,
             },
           },
         },
@@ -355,10 +360,13 @@ router.post(
 
       if (!updated) {
         const current = await Player.findById(req.params.playerId)
-          .select("photo.awsId")
+          .select("photo.awsId photoHd.awsId")
           .lean();
-        if (String(current?.photo?.awsId || "") !== stored.awsId) {
-          await deleteStoredImage(stored.awsId).catch(() => null);
+        if (String(current?.photo?.awsId || "") !== stored.photo.awsId) {
+          await deleteStoredImage(stored.photo.awsId).catch(() => null);
+        }
+        if (String(current?.photoHd?.awsId || "") !== stored.photoHd.awsId) {
+          await deleteStoredImage(stored.photoHd.awsId).catch(() => null);
         }
         return res.status(409).json({ message: "This player photo is already uploaded." });
       }

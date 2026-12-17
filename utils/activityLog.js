@@ -20,7 +20,7 @@ const SKIP_KEYS = new Set([
   "_id",
 ]);
 
-const FILE_REF_FIELDS = new Set(["photo", "aadharCard"]);
+const FILE_REF_FIELDS = new Set(["photo", "photoHd", "aadharCard"]);
 
 const LOOKUP_MODELS = {
   team1: Team,
@@ -97,6 +97,7 @@ const FIELD_LABELS = {
   tShirtQuantity: "T-shirt Quantity",
   gender: "Gender",
   bloodGroup: "Blood group",
+  photoHd: "HD photo",
   aadharCard: "Aadhar card",
 };
 

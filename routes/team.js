@@ -39,6 +39,12 @@ const withFreshPlayerUrls = (player) => {
       url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
     };
   }
+  if (data.photoHd?.awsId) {
+    data.photoHd = {
+      ...data.photoHd,
+      url: resolveFileUrl(data.photoHd.awsId) || data.photoHd.url || "",
+    };
+  }
   if (data.aadharCard?.awsId) {
     data.aadharCard = {
       ...data.aadharCard,
@@ -170,6 +176,12 @@ const withFreshFileUrls = (team) => {
       url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
     };
   }
+  if (data.photoHd?.awsId) {
+    data.photoHd = {
+      ...data.photoHd,
+      url: resolveFileUrl(data.photoHd.awsId) || data.photoHd.url || "",
+    };
+  }
   const managerName = capitalName(data.managerName || data.contactPersonName || "");
   const managerNumber = String(
     data.managerNumber || data.contactPersonNumber || "",
@@ -283,6 +295,12 @@ const pickBaseTeamFields = (body = {}) => ({
   caretakers: normalizeCaretakers(body.caretakers),
   players: normalizePlayers(body),
   photo: normalizeFileRef(body.photo),
+  photoHd: (() => {
+    const photo = normalizeFileRef(body.photo);
+    return photo.awsId || photo.url
+      ? normalizeFileRef(body.photoHd)
+      : { url: "", name: "", awsId: "" };
+  })(),
 });
 
 const validateTeam = async (fields) => {
@@ -392,7 +410,7 @@ const populatePlayers = (query) =>
   populateTeamMeta(query).populate({
     path: "players",
     select:
-      "firstName middleName lastName mobile dateOfBirth familyId yskNo tShirtSize tShirtQuantity gender region council photo aadharCard active",
+      "firstName middleName lastName mobile dateOfBirth familyId yskNo tShirtSize tShirtQuantity gender region council photo photoHd aadharCard active",
   });
 
 router.use(verifyToken());
@@ -602,6 +620,9 @@ router.patch("/update/:id", async (req, res) => {
       photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
         ? req.body.photo
         : row.photo,
+      photoHd: Object.prototype.hasOwnProperty.call(req.body, "photoHd")
+        ? req.body.photoHd
+        : row.photoHd,
       caretakers: Object.prototype.hasOwnProperty.call(req.body, "caretakers")
         ? req.body.caretakers
         : row.caretakers,
