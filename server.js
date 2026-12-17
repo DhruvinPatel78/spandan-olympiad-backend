@@ -33,6 +33,7 @@ const dashboardRouter = require("./routes/dashboard");
 const visitorRouter = require("./routes/visitor");
 const meetingLocationRouter = require("./routes/meetingLocation");
 const sportsConvenorRouter = require("./routes/sportsConvenor");
+const travelRouter = require("./routes/travel");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -45,6 +46,7 @@ mongoose
     await require("./models/player").migrateYskIndex();
     await require("./models/visitor").migrateBooleanAccommodation();
     await require("./models/team").migrateContactPersonToManager();
+    await require("./models/team").migrateRemoveTravelFields();
   })
   .catch((err) => console.error("MongoDB connection failed:", err.message));
 
@@ -114,6 +116,7 @@ app.use("/dashboard", dashboardRouter);
 app.use("/visitor", visitorRouter);
 app.use("/meeting-location", meetingLocationRouter);
 app.use("/sports-convenor", sportsConvenorRouter);
+app.use("/travel", travelRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);
