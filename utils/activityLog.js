@@ -71,6 +71,7 @@ const FIELD_LABELS = {
   date: "Date",
   time: "Time",
   station: "Station",
+  memberCount: "No. of Members",
   dateOfDeparture: "Date of departure",
   timeOfDeparture: "Time of departure",
   departureTravelMode: "Departure travel mode",
@@ -171,8 +172,14 @@ const TEAM_FIELD_LABELS = {
   caretakers: "Caretaker info",
 };
 
+const TRAVEL_FIELD_LABELS = {
+  contactPersonName: "Contact Person Name",
+  contactPersonNumber: "Contact Person Number",
+};
+
 const fieldLabel = (field, entityType) =>
   (entityType === "team" && TEAM_FIELD_LABELS[field]) ||
+  (entityType === "travel" && TRAVEL_FIELD_LABELS[field]) ||
   FIELD_LABELS[field] ||
   String(field || "")
     .replace(/[_.]/g, " ")
