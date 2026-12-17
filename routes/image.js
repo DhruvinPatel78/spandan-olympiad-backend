@@ -7,12 +7,12 @@ const {
   r2,
   BUCKET,
   isR2Configured,
-  resolveFileUrl,
 } = require("../utils/r2");
 const { verifyToken, errorCheck } = require("../utils/auth");
-const { convertToModernFormat } = require("../utils/compressYuvaPhoto");
-
-const LOCAL_UPLOAD_DIR = path.join(__dirname, "..", "uploads");
+const {
+  LOCAL_UPLOAD_DIR,
+  storeUploadedImage,
+} = require("../utils/storeImage");
 
 const storage = multer.diskStorage({});
 const upload = multer({
@@ -44,33 +44,10 @@ const isValidObjectKey = (awsId) =>
       ALLOWED_FOLDERS.some((folder) => awsId.startsWith(`${folder}/`)),
   );
 
-const sanitizeFilename = (name, originalname) => {
-  const ext = (path.extname(originalname || "") || ".jpg").toLowerCase();
-  const source =
-    name || path.basename(originalname || "photo", path.extname(originalname || ""));
-  const base =
-    String(source)
-      .replace(path.extname(String(source)), "")
-      .replace(/\s+/g, "_")
-      .replace(/[^a-zA-Z0-9._-]/g, "_")
-      .replace(/_+/g, "_")
-      .replace(/^_|_$/g, "")
-      .slice(0, 180) || "spandan_photo";
-  return `${base}${ext}`;
-};
-
 const removeTempFile = (filePath) => {
   if (!filePath) return;
   fs.unlink(filePath, () => {});
 };
-
-const ensureLocalDir = (folder) => {
-  const dir = path.join(LOCAL_UPLOAD_DIR, folder);
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-};
-
-const isImageMime = (mime) => String(mime || "").startsWith("image/");
 
 router.post(
   "/upload",
@@ -99,69 +76,23 @@ router.post(
     }
 
     try {
-      let filename = sanitizeFilename(req.body?.filename, file.originalname);
-      let body = await fs.promises.readFile(file.path);
-      let contentType = file.mimetype || "application/octet-stream";
-
       const requestedFolder = String(req.body?.folder || "").trim();
       const folder = ALLOWED_FOLDERS.includes(requestedFolder)
         ? requestedFolder
         : "player_images";
-
-      if (isImageMime(file.mimetype)) {
-        try {
-          const optimized = await convertToModernFormat(body, file.mimetype);
-          body = optimized.body;
-          contentType = optimized.contentType;
-          if (typeof optimized.filename === "function") {
-            filename = optimized.filename(filename);
-          }
-        } catch (compressError) {
-          console.error("spandan-photo-compress-failed", compressError.message);
-        }
-      }
-
-      const ext = path.extname(filename) || (isImageMime(contentType) ? ".webp" : "");
-      const base = path.basename(filename, ext).replace(/_+$/g, "") || "spandan_file";
       const hasCustomName = Boolean(String(req.body?.filename || "").trim());
       // Player uploads pass an exact logical name; keep it stable so replace/delete is predictable.
-      filename = hasCustomName ? `${base}${ext}` : `${base}_${Date.now()}${ext}`;
+      const data = await storeUploadedImage({
+        filePath: file.path,
+        originalname: file.originalname,
+        mimetype: file.mimetype,
+        folder,
+        filename: req.body?.filename,
+        exactName: hasCustomName,
+      });
 
-      const key = `${folder}/${filename}`;
-
-      if (isR2Configured()) {
-        await r2
-          .upload({
-            Bucket: BUCKET,
-            Key: key,
-            Body: body,
-            ContentType: contentType,
-          })
-          .promise();
-
-        return res.status(200).json({
-          data: {
-            // Private bucket: return a short-lived signed URL (no public R2.dev needed).
-            url: resolveFileUrl(key),
-            name: filename,
-            awsId: key,
-          },
-          message: "image-upload-successfully",
-        });
-      }
-
-      // Local fallback when R2 is not configured (dev).
-      const dir = ensureLocalDir(folder);
-      await fs.promises.writeFile(path.join(dir, filename), body);
-      const publicBase = String(
-          `http://localhost:${process.env.PORT || 8090}`,
-      ).replace(/\/?$/, "");
       return res.status(200).json({
-        data: {
-          url: `${publicBase}/uploads/${key}`,
-          name: filename,
-          awsId: key,
-        },
+        data,
         message: "image-upload-successfully",
       });
     } catch (error) {

@@ -34,6 +34,7 @@ const visitorRouter = require("./routes/visitor");
 const meetingLocationRouter = require("./routes/meetingLocation");
 const sportsConvenorRouter = require("./routes/sportsConvenor");
 const travelRouter = require("./routes/travel");
+const regionMediaRouter = require("./routes/regionMedia");
 
 const app = express();
 const PORT = process.env.PORT || 8090;
@@ -117,6 +118,7 @@ app.use("/visitor", visitorRouter);
 app.use("/meeting-location", meetingLocationRouter);
 app.use("/sports-convenor", sportsConvenorRouter);
 app.use("/travel", travelRouter);
+app.use("/region-media", regionMediaRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("unhandled error", err);
