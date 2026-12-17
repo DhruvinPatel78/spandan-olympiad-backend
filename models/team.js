@@ -89,6 +89,7 @@ const teamSchema = new mongoose.Schema(
       },
     ],
     photo: { type: fileRefSchema, default: () => ({}) },
+    photoHd: { type: fileRefSchema, default: () => ({}) },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },

@@ -12,6 +12,10 @@ const { verifyToken, errorCheck } = require("../utils/auth");
 const {
   LOCAL_UPLOAD_DIR,
   storeUploadedImage,
+  storePlayerPhotos,
+  storeTeamPhotos,
+  PLAYER_HD_FOLDER,
+  TEAM_HD_FOLDER,
 } = require("../utils/storeImage");
 
 const storage = multer.diskStorage({});
@@ -41,7 +45,9 @@ const isValidObjectKey = (awsId) =>
   Boolean(
     awsId &&
       !awsId.includes("..") &&
-      ALLOWED_FOLDERS.some((folder) => awsId.startsWith(`${folder}/`)),
+      (ALLOWED_FOLDERS.some((folder) => awsId.startsWith(`${folder}/`)) ||
+        awsId.startsWith(`${PLAYER_HD_FOLDER}/`) ||
+        awsId.startsWith(`${TEAM_HD_FOLDER}/`)),
   );
 
 const removeTempFile = (filePath) => {
@@ -82,6 +88,34 @@ router.post(
         : "player_images";
       const hasCustomName = Boolean(String(req.body?.filename || "").trim());
       // Player uploads pass an exact logical name; keep it stable so replace/delete is predictable.
+      if (folder === "player_images") {
+        const stored = await storePlayerPhotos({
+          filePath: file.path,
+          originalname: file.originalname,
+          mimetype: file.mimetype,
+          filename: req.body?.filename,
+          exactName: hasCustomName,
+        });
+        return res.status(200).json({
+          data: { ...stored.photo, photoHd: stored.photoHd },
+          message: "image-upload-successfully",
+        });
+      }
+
+      if (folder === "team_images") {
+        const stored = await storeTeamPhotos({
+          filePath: file.path,
+          originalname: file.originalname,
+          mimetype: file.mimetype,
+          filename: req.body?.filename,
+          exactName: hasCustomName,
+        });
+        return res.status(200).json({
+          data: { ...stored.photo, photoHd: stored.photoHd },
+          message: "image-upload-successfully",
+        });
+      }
+
       const data = await storeUploadedImage({
         filePath: file.path,
         originalname: file.originalname,
@@ -89,7 +123,6 @@ router.post(
         folder,
         filename: req.body?.filename,
         exactName: hasCustomName,
-        compress: folder !== "player_images" && folder !== "team_images",
       });
 
       return res.status(200).json({

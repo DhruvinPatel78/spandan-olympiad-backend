@@ -27,6 +27,12 @@ const withFreshFileUrls = (player) => {
       url: resolveFileUrl(data.photo.awsId) || data.photo.url || "",
     };
   }
+  if (data.photoHd?.awsId) {
+    data.photoHd = {
+      ...data.photoHd,
+      url: resolveFileUrl(data.photoHd.awsId) || data.photoHd.url || "",
+    };
+  }
   if (data.aadharCard?.awsId) {
     data.aadharCard = {
       ...data.aadharCard,
@@ -67,6 +73,12 @@ const pickPlayerFields = (body = {}) => {
   const region = String(body.region || "").trim();
   const council = String(body.council || "").trim();
 
+  const photo = normalizeFileRef(body.photo);
+  const photoHd =
+    photo.awsId || photo.url
+      ? normalizeFileRef(body.photoHd)
+      : { url: "", name: "", awsId: "" };
+
   return {
     firstName,
     middleName,
@@ -81,7 +93,8 @@ const pickPlayerFields = (body = {}) => {
     gender,
     region,
     council,
-    photo: normalizeFileRef(body.photo),
+    photo,
+    photoHd,
     aadharCard: normalizeFileRef(body.aadharCard),
   };
 };
