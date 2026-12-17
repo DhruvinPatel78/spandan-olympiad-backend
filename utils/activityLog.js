@@ -170,7 +170,6 @@ const TEAM_FIELD_LABELS = {
   coachTShirtSize: "Coach T-shirt size",
   coachTShirtQuantity: "Coach T-shirt Quantity",
   caretakers: "Caretaker info",
-  sponsorTshirts: "Sponsor T-shirt info",
 };
 
 const TRAVEL_FIELD_LABELS = {
@@ -178,9 +177,16 @@ const TRAVEL_FIELD_LABELS = {
   contactPersonNumber: "Contact Person Number",
 };
 
+const TSHIRT_FIELD_LABELS = {
+  region: "Region",
+  sponsorTshirts: "Sponsor T-shirt info",
+  extraTshirts: "Extra T-shirt info",
+};
+
 const fieldLabel = (field, entityType) =>
   (entityType === "team" && TEAM_FIELD_LABELS[field]) ||
   (entityType === "travel" && TRAVEL_FIELD_LABELS[field]) ||
+  (entityType === "tshirt" && TSHIRT_FIELD_LABELS[field]) ||
   FIELD_LABELS[field] ||
   String(field || "")
     .replace(/[_.]/g, " ")
@@ -381,6 +387,7 @@ const getEntityLabel = (entityType, doc) => {
   if (entityType === "sport") return String(doc.sportName || "").trim();
   if (entityType === "accommodation") return String(doc.name || "").trim();
   if (entityType === "sportsConvenor") return String(doc.name || "").trim();
+  if (entityType === "tshirt") return String(doc.region || "").trim();
   if (entityType === "travel") {
     const kind = String(doc.direction || "").trim();
     const when = [doc.date, formatTravelLogTime(doc.time)].filter(Boolean).join(" ");

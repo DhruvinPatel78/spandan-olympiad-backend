@@ -28,22 +28,6 @@ const caretakerSchema = new mongoose.Schema(
   { _id: false },
 );
 
-const sponsorTshirtSchema = new mongoose.Schema(
-  {
-    tShirtSize: {
-      type: String,
-      enum: [...Player.T_SHIRT_SIZES, ""],
-      default: "",
-    },
-    tShirtQuantity: {
-      type: Number,
-      min: 1,
-      default: 1,
-    },
-  },
-  { _id: false },
-);
-
 const teamSchema = new mongoose.Schema(
   {
     teamName: { type: String, required: true, trim: true },
@@ -98,7 +82,6 @@ const teamSchema = new mongoose.Schema(
       default: 1,
     },
     caretakers: { type: [caretakerSchema], default: [] },
-    sponsorTshirts: { type: [sponsorTshirtSchema], default: [] },
     players: [
       {
         type: mongoose.Schema.Types.ObjectId,
