@@ -315,14 +315,14 @@ router.post(
       }
 
       const player = await Player.findById(req.params.playerId)
-        .select("photo firstName middleName lastName region familyId yskNo")
+        .select("photo photoHd firstName middleName lastName region familyId yskNo")
         .lean();
       if (!player) {
         return res.status(404).json({ message: "Player not found." });
       }
-      if (hasPhoto(player.photo)) {
-        return res.status(409).json({ message: "This player photo is already uploaded." });
-      }
+
+      const previousPhotoId = String(player.photo?.awsId || "").trim();
+      const previousPhotoHdId = String(player.photoHd?.awsId || "").trim();
 
       const stored = await storePlayerPhotos({
         filePath: file.path,
@@ -332,15 +332,8 @@ router.post(
         exactName: true,
       });
 
-      const updated = await Player.findOneAndUpdate(
-        {
-          _id: req.params.playerId,
-          $or: [
-            { "photo.awsId": { $exists: false } },
-            { "photo.awsId": null },
-            { "photo.awsId": "" },
-          ],
-        },
+      const updated = await Player.findByIdAndUpdate(
+        req.params.playerId,
         {
           $set: {
             photo: {
@@ -359,16 +352,16 @@ router.post(
       ).select("photo");
 
       if (!updated) {
-        const current = await Player.findById(req.params.playerId)
-          .select("photo.awsId photoHd.awsId")
-          .lean();
-        if (String(current?.photo?.awsId || "") !== stored.photo.awsId) {
-          await deleteStoredImage(stored.photo.awsId).catch(() => null);
-        }
-        if (String(current?.photoHd?.awsId || "") !== stored.photoHd.awsId) {
-          await deleteStoredImage(stored.photoHd.awsId).catch(() => null);
-        }
-        return res.status(409).json({ message: "This player photo is already uploaded." });
+        await deleteStoredImage(stored.photo.awsId).catch(() => null);
+        await deleteStoredImage(stored.photoHd.awsId).catch(() => null);
+        return res.status(404).json({ message: "Player not found." });
+      }
+
+      if (previousPhotoId && previousPhotoId !== stored.photo.awsId) {
+        await deleteStoredImage(previousPhotoId).catch(() => null);
+      }
+      if (previousPhotoHdId && previousPhotoHdId !== stored.photoHd.awsId) {
+        await deleteStoredImage(previousPhotoHdId).catch(() => null);
       }
 
       return res.status(200).json({
@@ -379,6 +372,67 @@ router.post(
       return res.status(500).json({ message: "Could not upload photo." });
     } finally {
       removeTempFile(file?.path);
+    }
+  },
+);
+
+router.delete(
+  "/public/:token/teams/:teamId/players/:playerId/photo",
+  async (req, res) => {
+    try {
+      const link = await findLink(req.params.token);
+      if (!link) {
+        return res.status(404).json({ message: "This link is not valid." });
+      }
+      if (
+        !mongoose.Types.ObjectId.isValid(req.params.teamId) ||
+        !mongoose.Types.ObjectId.isValid(req.params.playerId)
+      ) {
+        return res.status(404).json({ message: "Player not found." });
+      }
+
+      const team = await Team.findOne({
+        _id: req.params.teamId,
+        ...regionTeamFilter(link.region),
+        players: req.params.playerId,
+      })
+        .select("_id")
+        .lean();
+      if (!team) {
+        return res.status(404).json({ message: "Player not found." });
+      }
+
+      const player = await Player.findById(req.params.playerId)
+        .select("photo photoHd")
+        .lean();
+      if (!player) {
+        return res.status(404).json({ message: "Player not found." });
+      }
+
+      const previousPhotoId = String(player.photo?.awsId || "").trim();
+      const previousPhotoHdId = String(player.photoHd?.awsId || "").trim();
+
+      await Player.findByIdAndUpdate(req.params.playerId, {
+        $set: {
+          photo: { url: "", name: "", awsId: "" },
+          photoHd: { url: "", name: "", awsId: "" },
+        },
+      });
+
+      if (previousPhotoId) {
+        await deleteStoredImage(previousPhotoId).catch(() => null);
+      }
+      if (previousPhotoHdId) {
+        await deleteStoredImage(previousPhotoHdId).catch(() => null);
+      }
+
+      return res.status(200).json({
+        message: "Photo removed.",
+        data: { photo: null },
+      });
+    } catch (error) {
+      console.error("public media photo delete failed", error);
+      return res.status(500).json({ message: "Could not remove photo." });
     }
   },
 );
