@@ -4,6 +4,7 @@ const SportsConvenor = require("./sportsConvenor");
 const TRAVEL_MODES = [
   "By Air/Flights",
   "By Private Bus",
+  "By Gov/Luxury Bus",
   "By Private Car",
   "By Trains/Rail",
 ];
