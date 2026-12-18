@@ -132,6 +132,13 @@ const shirtQuantity = (value) => {
 const isEmptyCaretaker = (item) =>
   !item?.name && !item?.number && !item?.tShirtSize;
 
+const normalizeCaretakerGender = (value) => {
+  const gender = String(value || "")
+    .trim()
+    .toLowerCase();
+  return ["male", "female", "other"].includes(gender) ? gender : "";
+};
+
 const normalizeCaretakers = (value) => {
   if (!Array.isArray(value)) return [];
   return value
@@ -142,6 +149,7 @@ const normalizeCaretakers = (value) => {
       return {
         name: capitalName(item?.name || ""),
         number: String(item?.number || "").trim(),
+        gender: normalizeCaretakerGender(item?.gender),
         tShirtSize,
         tShirtQuantity: tShirtSize ? shirtQuantity(item?.tShirtQuantity) : 1,
       };
@@ -365,6 +373,12 @@ const validateTeam = async (fields) => {
       !/^(\+\d{1,3}[- ]?)?\d{10}$/.test(caretaker.number)
     ) {
       return "Enter a valid caretaker number.";
+    }
+    if (
+      caretaker.gender &&
+      !["male", "female", "other"].includes(caretaker.gender)
+    ) {
+      return "Invalid caretaker gender.";
     }
     if (
       caretaker.tShirtSize &&

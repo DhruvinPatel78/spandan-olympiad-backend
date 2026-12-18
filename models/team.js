@@ -14,6 +14,11 @@ const caretakerSchema = new mongoose.Schema(
   {
     name: { type: String, default: "", trim: true },
     number: { type: String, default: "", trim: true },
+    gender: {
+      type: String,
+      enum: ["male", "female", "other", ""],
+      default: "",
+    },
     tShirtSize: {
       type: String,
       enum: [...Player.T_SHIRT_SIZES, ""],
