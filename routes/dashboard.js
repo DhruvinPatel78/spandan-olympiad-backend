@@ -15,6 +15,7 @@ const {
   isStaff,
   isSamaj,
   canManageAccommodation,
+  canAccessTravel,
   canAccessDashboard,
 } = require("../utils/roles");
 
@@ -38,6 +39,7 @@ router.get("/summary", async (req, res) => {
     const lodging = canManageAccommodation(req.user.role);
     const samajOnly = isSamaj(req.user.role);
     const visitorAccess = lodging || samajOnly;
+    const travelAccess = canAccessTravel(req.user.role);
     const [
       players,
       teams,
@@ -86,7 +88,7 @@ router.get("/summary", async (req, res) => {
       staff ? User.estimatedDocumentCount() : Promise.resolve(null),
       admin ? ActivityLog.estimatedDocumentCount() : Promise.resolve(null),
       staff ? SportsConvenor.estimatedDocumentCount() : Promise.resolve(null),
-      lodging ? Travel.estimatedDocumentCount() : Promise.resolve(null),
+      travelAccess ? Travel.estimatedDocumentCount() : Promise.resolve(null),
       staff ? Tshirt.estimatedDocumentCount() : Promise.resolve(null),
     ]);
     const visitorTypes = visitorAccess

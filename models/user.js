@@ -30,6 +30,7 @@ const userSchema = new mongoose.Schema(
         "manager",
         "accommodation_manager",
         "samaj",
+        "travel",
       ],
       default: "participant",
     },

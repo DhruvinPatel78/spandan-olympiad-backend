@@ -3,7 +3,11 @@ const Travel = require("../models/travel");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
-const { isAdmin, canManageAccommodation } = require("../utils/roles");
+const {
+  isAdmin,
+  canManageAccommodation,
+  canAccessTravel,
+} = require("../utils/roles");
 
 const router = express.Router();
 
@@ -139,7 +143,7 @@ router.use(verifyToken());
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessTravel(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
