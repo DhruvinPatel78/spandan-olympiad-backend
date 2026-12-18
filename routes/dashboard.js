@@ -13,6 +13,7 @@ const { verifyToken, errorCheck } = require("../utils/auth");
 const {
   isAdmin,
   isStaff,
+  isSamaj,
   canManageAccommodation,
   canAccessDashboard,
 } = require("../utils/roles");
@@ -20,6 +21,8 @@ const {
 const router = express.Router();
 
 router.use(verifyToken());
+
+const NON_YUVASANGH_TYPES = ["SAMAJ", "MAHILASANGH"];
 
 // All dashboard counts in one request. Counts the caller is not allowed to see
 // are returned as null.
@@ -33,6 +36,8 @@ router.get("/summary", async (req, res) => {
     const admin = isAdmin(req.user.role);
     const staff = isStaff(req.user.role);
     const lodging = canManageAccommodation(req.user.role);
+    const samajOnly = isSamaj(req.user.role);
+    const visitorAccess = lodging || samajOnly;
     const [
       players,
       teams,
@@ -52,9 +57,24 @@ router.get("/summary", async (req, res) => {
       lodging
         ? Accommodation.estimatedDocumentCount()
         : Promise.resolve(null),
-      lodging ? Visitor.estimatedDocumentCount() : Promise.resolve(null),
-      lodging
+      visitorAccess
+        ? samajOnly
+          ? Visitor.countDocuments({
+              memberType: { $in: NON_YUVASANGH_TYPES },
+            })
+          : Visitor.estimatedDocumentCount()
+        : Promise.resolve(null),
+      visitorAccess
         ? Visitor.aggregate([
+            ...(samajOnly
+              ? [
+                  {
+                    $match: {
+                      memberType: { $in: NON_YUVASANGH_TYPES },
+                    },
+                  },
+                ]
+              : []),
             {
               $group: {
                 _id: { $toUpper: { $ifNull: ["$memberType", ""] } },
@@ -69,14 +89,17 @@ router.get("/summary", async (req, res) => {
       lodging ? Travel.estimatedDocumentCount() : Promise.resolve(null),
       staff ? Tshirt.estimatedDocumentCount() : Promise.resolve(null),
     ]);
-    const visitorTypes = lodging
+    const visitorTypes = visitorAccess
       ? {
           SAMAJ: 0,
           MAHILASANGH: 0,
-          YUVASANGH: 0,
+          ...(samajOnly ? {} : { YUVASANGH: 0 }),
           ...(visitorTypeRows || []).reduce((counts, row) => {
             const key = String(row?._id || "").replace(/[\s_-]+/g, "");
-            if (key === "SAMAJ" || key === "MAHILASANGH" || key === "YUVASANGH") {
+            if (key === "SAMAJ" || key === "MAHILASANGH") {
+              counts[key] = Number(row.count) || 0;
+            }
+            if (!samajOnly && key === "YUVASANGH") {
               counts[key] = Number(row.count) || 0;
             }
             return counts;

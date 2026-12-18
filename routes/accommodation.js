@@ -9,6 +9,7 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 const {
   isAdmin,
   canManageAccommodation,
+  canAccessVisitors,
 } = require("../utils/roles");
 
 const countsByAccommodation = async (Model, ids = []) => {
@@ -111,7 +112,7 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {

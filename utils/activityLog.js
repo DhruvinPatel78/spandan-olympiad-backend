@@ -6,8 +6,13 @@ const Accommodation = require("../models/accommodation");
 const Player = require("../models/player");
 const Visitor = require("../models/visitor");
 
-const { canManageAccommodation } = require("./roles");
-const STAFF_ROLES = new Set(["admin", "manager", "accommodation_manager"]);
+const { canAccessVisitors } = require("./roles");
+const STAFF_ROLES = new Set([
+  "admin",
+  "manager",
+  "accommodation_manager",
+  "samaj",
+]);
 
 const SKIP_KEYS = new Set([
   "password",
@@ -104,7 +109,7 @@ const FIELD_LABELS = {
 
 const isStaffRole = (role) =>
   STAFF_ROLES.has(String(role || "").trim().toLowerCase()) ||
-  canManageAccommodation(role);
+  canAccessVisitors(role);
 
 const isObjectIdLike = (value) => {
   if (!value) return false;
