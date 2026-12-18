@@ -9,7 +9,8 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 const {
   isAdmin,
   isStaff,
-  canManageAccommodation,
+  isSamaj,
+  canAccessVisitors,
 } = require("../utils/roles");
 
 
@@ -87,6 +88,7 @@ const normalizeRegisterId = (value) =>
     .replace(/^0+(?=\d)/, "");
 
 const MEMBER_TYPES = ["SAMAJ", "MAHILASANGH", "YUVASANGH"];
+const SAMAJ_MEMBER_TYPES = ["SAMAJ", "MAHILASANGH"];
 const MEMBER_TYPE_PREFIX = {
   SAMAJ: "S",
   MAHILASANGH: "M",
@@ -515,7 +517,7 @@ router.use(verifyToken());
 
 router.get("/travel-modes", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -533,7 +535,7 @@ router.get("/travel-modes", async (req, res) => {
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -562,9 +564,15 @@ router.get("/list", async (req, res) => {
         ),
       };
     }
-    const memberTypes = queryList(req.query.memberType)
+    const allowedMemberTypes = isSamaj(req.user.role)
+      ? SAMAJ_MEMBER_TYPES
+      : MEMBER_TYPES;
+    let memberTypes = queryList(req.query.memberType)
       .map((value) => normalizeMemberType(value))
-      .filter(Boolean);
+      .filter((value) => allowedMemberTypes.includes(value));
+    if (!memberTypes.length && isSamaj(req.user.role)) {
+      memberTypes = [...SAMAJ_MEMBER_TYPES];
+    }
     if (memberTypes.length) filter.memberType = { $in: memberTypes };
     const arrivalDates = dateFilterValues(req.query.dateOfArrival);
     if (arrivalDates.length) filter.dateOfArrival = { $in: arrivalDates };
@@ -731,7 +739,7 @@ const parseOtherMemberNames = (body = {}) => {
 
 router.get("/next-register-id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -747,7 +755,7 @@ router.get("/next-register-id", async (req, res) => {
 
 router.post("/add", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -758,6 +766,14 @@ router.post("/add", async (req, res) => {
     }
     if (!fields.memberType) {
       return res.status(400).json({ message: "Member Type is required." });
+    }
+    if (
+      isSamaj(req.user.role) &&
+      !SAMAJ_MEMBER_TYPES.includes(fields.memberType)
+    ) {
+      return res
+        .status(403)
+        .json({ message: "Samaj users cannot add Yuvasangh visitors." });
     }
 
     const otherNames = parseOtherMemberNames(body);
@@ -1058,7 +1074,7 @@ const readAccommodationRequest = (body = {}) => {
 
 router.patch("/accommodation/bulk", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -1257,7 +1273,7 @@ router.patch("/check-in/:id", async (req, res) => {
 
 router.patch("/accommodation/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canAccessVisitors(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {

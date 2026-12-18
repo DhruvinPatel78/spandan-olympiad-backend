@@ -724,8 +724,7 @@ router.post("/add", async (req, res) => {
     }
     if (!PORTAL_USER_ROLES.includes(userType)) {
       return res.status(400).json({
-        message:
-          "userType must be admin, manager, or accommodation_manager.",
+        message: `userType must be one of: ${PORTAL_USER_ROLES.join(", ")}.`,
       });
     }
     if (password.length < 6) {

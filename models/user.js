@@ -24,7 +24,13 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ["participant", "admin", "manager", "accommodation_manager"],
+      enum: [
+        "participant",
+        "admin",
+        "manager",
+        "accommodation_manager",
+        "samaj",
+      ],
       default: "participant",
     },
     active: { type: Boolean, default: true },
