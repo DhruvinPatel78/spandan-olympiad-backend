@@ -12,6 +12,7 @@ const STAFF_ROLES = new Set([
   "manager",
   "accommodation_manager",
   "samaj",
+  "travel",
 ]);
 
 const SKIP_KEYS = new Set([
