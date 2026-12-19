@@ -65,6 +65,7 @@ const FIELD_LABELS = {
   players: "Players",
   photo: "Photo",
   sportName: "Sport name",
+  locationName: "Location name",
   grounds: "Grounds",
   address: "Address",
   hasAccommodation: "Accommodation needed",
@@ -292,6 +293,7 @@ const docReadableName = (doc) => {
   if (!doc || typeof doc !== "object") return "";
   if (doc.teamName) return String(doc.teamName).trim();
   if (doc.sportName) return String(doc.sportName).trim();
+  if (doc.locationName) return String(doc.locationName).trim();
   if (doc.eventName) return String(doc.eventName).trim();
   if (doc.firstName || doc.middleName || doc.lastName) {
     return [doc.firstName, doc.middleName, doc.lastName]
@@ -391,6 +393,9 @@ const getEntityLabel = (entityType, doc) => {
   }
   if (entityType === "team") return String(doc.teamName || "").trim();
   if (entityType === "sport") return String(doc.sportName || "").trim();
+  if (entityType === "travelLocation") {
+    return String(doc.locationName || "").trim();
+  }
   if (entityType === "accommodation") return String(doc.name || "").trim();
   if (entityType === "sportsConvenor") return String(doc.name || "").trim();
   if (entityType === "tshirt") return String(doc.region || "").trim();
