@@ -1,5 +1,6 @@
 const express = require("express");
 const Travel = require("../models/travel");
+const TravelLocation = require("../models/travelLocation");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
@@ -95,6 +96,21 @@ const pickFields = (body = {}) => {
     contactPersonNumber: String(body.contactPersonNumber || "").trim(),
     remarks: String(body.remarks || "").trim(),
   };
+};
+
+const resolveStation = async (station, previousStation = "") => {
+  const value = String(station || "").trim();
+  if (!value) return { station: "" };
+  const previous = String(previousStation || "").trim();
+  if (previous && value.toLowerCase() === previous.toLowerCase()) {
+    return { station: previous };
+  }
+  const location = await TravelLocation.findOne({
+    locationName: new RegExp(`^${escapeRegex(value)}$`, "i"),
+    active: { $ne: false },
+  }).lean();
+  if (!location) return { error: "Select a valid location." };
+  return { station: location.locationName };
 };
 
 const validateFields = (fields) => {
@@ -215,6 +231,11 @@ router.post("/add", async (req, res) => {
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
+    const resolvedStation = await resolveStation(fields.station);
+    if (resolvedStation.error) {
+      return res.status(400).json({ message: resolvedStation.error });
+    }
+    fields.station = resolvedStation.station;
     const { memberCountInvalid, ...saveFields } = fields;
     const created = await Travel.create({
       ...saveFields,
@@ -271,6 +292,11 @@ router.patch("/update/:id", async (req, res) => {
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
+    const resolvedStation = await resolveStation(fields.station, row.station);
+    if (resolvedStation.error) {
+      return res.status(400).json({ message: resolvedStation.error });
+    }
+    fields.station = resolvedStation.station;
     const { memberCountInvalid, ...saveFields } = fields;
     Object.assign(row, saveFields);
     await row.save();

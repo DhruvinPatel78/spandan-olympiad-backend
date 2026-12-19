@@ -34,6 +34,7 @@ const visitorRouter = require("./routes/visitor");
 const meetingLocationRouter = require("./routes/meetingLocation");
 const sportsConvenorRouter = require("./routes/sportsConvenor");
 const travelRouter = require("./routes/travel");
+const travelLocationRouter = require("./routes/travelLocation");
 const tshirtRouter = require("./routes/tshirt");
 const regionMediaRouter = require("./routes/regionMedia");
 
@@ -119,6 +120,7 @@ app.use("/visitor", visitorRouter);
 app.use("/meeting-location", meetingLocationRouter);
 app.use("/sports-convenor", sportsConvenorRouter);
 app.use("/travel", travelRouter);
+app.use("/travel-location", travelLocationRouter);
 app.use("/tshirt", tshirtRouter);
 app.use("/region-media", regionMediaRouter);
 
