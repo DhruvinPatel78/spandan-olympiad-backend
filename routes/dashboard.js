@@ -14,6 +14,7 @@ const {
   isAdmin,
   isStaff,
   isSamaj,
+  isTravel,
   canManageAccommodation,
   canAccessTravel,
   canAccessVisitors,
@@ -39,6 +40,7 @@ router.get("/summary", async (req, res) => {
     const staff = isStaff(req.user.role);
     const lodging = canManageAccommodation(req.user.role);
     const samajOnly = isSamaj(req.user.role);
+    const travelOnly = isTravel(req.user.role);
     const visitorAccess = canAccessVisitors(req.user.role);
     const travelAccess = canAccessTravel(req.user.role);
     const [
@@ -67,7 +69,7 @@ router.get("/summary", async (req, res) => {
             })
           : Visitor.estimatedDocumentCount()
         : Promise.resolve(null),
-      visitorAccess
+      visitorAccess && !travelOnly
         ? Visitor.aggregate([
             ...(samajOnly
               ? [
@@ -92,7 +94,7 @@ router.get("/summary", async (req, res) => {
       travelAccess ? Travel.estimatedDocumentCount() : Promise.resolve(null),
       staff ? Tshirt.estimatedDocumentCount() : Promise.resolve(null),
     ]);
-    const visitorTypes = visitorAccess
+    const visitorTypes = visitorAccess && !travelOnly
       ? {
           SAMAJ: 0,
           MAHILASANGH: 0,
