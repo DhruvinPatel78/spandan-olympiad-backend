@@ -69,6 +69,7 @@ const FIELD_LABELS = {
   grounds: "Grounds",
   address: "Address",
   hasAccommodation: "Accommodation needed",
+  arrivalPickedUp: "Picked up",
   accommodationNote: "Accommodation note",
   dateOfArrival: "Date of arrival",
   timeOfArrival: "Time of arrival",
@@ -180,8 +181,11 @@ const TEAM_FIELD_LABELS = {
 };
 
 const TRAVEL_FIELD_LABELS = {
-  contactPersonName: "Contact Person Name",
-  contactPersonNumber: "Contact Person Number",
+  contactPersonName: "Contact 1 Name",
+  contactPersonNumber: "Contact 1 Number",
+  contactPerson2Name: "Contact 2 Name",
+  contactPerson2Number: "Contact 2 Number",
+  pickedUp: "Picked up",
 };
 
 const TSHIRT_FIELD_LABELS = {

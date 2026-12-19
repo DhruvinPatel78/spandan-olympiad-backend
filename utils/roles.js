@@ -26,8 +26,12 @@ const ACCOMMODATION_ACCESS_ROLES = [
   ROLE.ACCOMMODATION_MANAGER,
 ];
 
-/** Visitors page access, including Samaj-only users. */
-const VISITOR_ACCESS_ROLES = [...ACCOMMODATION_ACCESS_ROLES, ROLE.SAMAJ];
+/** Visitors page access, including Samaj and Travel users. */
+const VISITOR_ACCESS_ROLES = [
+  ...ACCOMMODATION_ACCESS_ROLES,
+  ROLE.SAMAJ,
+  ROLE.TRAVEL,
+];
 
 /** Travel page access, including Travel-only users. */
 const TRAVEL_ACCESS_ROLES = [...ACCOMMODATION_ACCESS_ROLES, ROLE.TRAVEL];
