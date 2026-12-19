@@ -10,6 +10,7 @@ const {
   isAdmin,
   isStaff,
   isSamaj,
+  isTravel,
   canAccessVisitors,
 } = require("../utils/roles");
 
@@ -597,15 +598,47 @@ router.get("/list", async (req, res) => {
     }
     const travelTab = String(req.query.travel || "").toLowerCase();
     const sortTravelTab = travelTab === "arrival" || travelTab === "departure";
-    const sortTravel = String(req.query.sortTravel || "").toLowerCase();
+    const filledTravelField = (field) => ({
+      [field]: { $exists: true, $nin: [null, ""] },
+    });
+    const travelPresence =
+      travelTab === "departure"
+        ? {
+            $or: [
+              filledTravelField("dateOfDeparture"),
+              filledTravelField("timeOfDeparture"),
+              filledTravelField("departureTravelMode"),
+              filledTravelField("departureStation"),
+            ],
+          }
+        : travelTab === "arrival"
+          ? {
+              $or: [
+                filledTravelField("dateOfArrival"),
+                filledTravelField("timeOfArrival"),
+                filledTravelField("modeOfTravel"),
+                filledTravelField("arrivalStation"),
+              ],
+            }
+          : null;
+    const mergeFilterScope = (scope) => {
+      if (!scope) return;
+      if (!Object.keys(filter).length) {
+        Object.assign(filter, scope);
+        return;
+      }
+      const existing = { ...filter };
+      Object.keys(filter).forEach((key) => {
+        delete filter[key];
+      });
+      filter.$and = [existing, scope];
+    };
     const sortArrival = String(req.query.sortArrival || "").toLowerCase();
     const sortByArrival =
       !sortTravelTab && (sortArrival === "asc" || sortArrival === "desc");
     const sortByDate = sortTravelTab || sortByArrival;
     const dateSortDir = sortTravelTab
-      ? sortTravel === "desc"
-        ? -1
-        : 1
+      ? 1
       : sortArrival === "desc"
         ? -1
         : 1;
@@ -618,22 +651,14 @@ router.get("/list", async (req, res) => {
     // Hide visitors already checked into a different meeting.
     const meetingLocationId = toObjectId(req.query.meetingLocation);
     if (meetingLocationId) {
-      const meetingScope = {
+      mergeFilterScope({
         $or: [
           { checkedIn: { $ne: true } },
           { meetingLocation: meetingLocationId },
         ],
-      };
-      if (Object.keys(filter).length) {
-        const existing = { ...filter };
-        Object.keys(filter).forEach((key) => {
-          delete filter[key];
-        });
-        filter.$and = [existing, meetingScope];
-      } else {
-        Object.assign(filter, meetingScope);
-      }
+      });
     }
+    mergeFilterScope(travelPresence);
     const pipeline = [
       ...(Object.keys(filter).length ? [{ $match: filter }] : []),
       ...(sortByDate ? dateSortStages : registerSortStages),
@@ -777,10 +802,11 @@ router.post("/add", async (req, res) => {
     }
 
     const otherNames = parseOtherMemberNames(body);
-    const assignment = await resolveAccommodationAssignment(
-      body,
-      fields.hasAccommodation,
-    );
+    const travelUser = isTravel(req.user.role);
+    if (travelUser) fields.hasAccommodation = false;
+    const assignment = travelUser
+      ? { accommodation: null, accommodationNote: "" }
+      : await resolveAccommodationAssignment(body, fields.hasAccommodation);
     const registerId = await getNextManualRegisterId();
     const createdBy = req.user._id || req.user.id || null;
     const shared = {
@@ -938,6 +964,56 @@ router.post("/bulk-import", async (req, res) => {
   }
 });
 
+router.patch("/picked-up/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isTravel(req.user.role) && !isAdmin(req.user.role)) {
+    return res.status(403).json({
+      message: "Travel or admin access required.",
+    });
+  }
+  if (typeof req.body?.pickedUp !== "boolean") {
+    return res.status(400).json({ message: "pickedUp boolean is required." });
+  }
+  try {
+    const row = await Visitor.findById(req.params.id);
+    if (!row) {
+      return res.status(404).json({ message: "Visitor not found." });
+    }
+    const nextPickedUp = Boolean(req.body.pickedUp);
+    if (Boolean(row.arrivalPickedUp) === nextPickedUp) {
+      return res.status(200).json({
+        message: nextPickedUp
+          ? "Visitor already marked as picked up."
+          : "Visitor is not picked up.",
+        data: toPlainVisitor(await populateVisitor(Visitor.findById(row._id))),
+      });
+    }
+    const previous = row.toObject();
+    row.arrivalPickedUp = nextPickedUp;
+    await row.save();
+    const populated = await populateVisitor(Visitor.findById(row._id));
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "visitor",
+      previous,
+      next: populated,
+      entity: populated,
+    });
+    return res.status(200).json({
+      message: nextPickedUp
+        ? "Visitor marked as picked up."
+        : "Picked up reset.",
+      data: toPlainVisitor(populated),
+    });
+  } catch (error) {
+    console.error("visitor picked up failed", error);
+    return res.status(500).json({
+      message: "Could not update picked up status.",
+    });
+  }
+});
+
 router.patch("/update/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isAdmin(req.user.role)) {
@@ -1074,7 +1150,7 @@ const readAccommodationRequest = (body = {}) => {
 
 router.patch("/accommodation/bulk", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canAccessVisitors(req.user.role)) {
+  if (!canAccessVisitors(req.user.role) || isTravel(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -1273,7 +1349,7 @@ router.patch("/check-in/:id", async (req, res) => {
 
 router.patch("/accommodation/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canAccessVisitors(req.user.role)) {
+  if (!canAccessVisitors(req.user.role) || isTravel(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
