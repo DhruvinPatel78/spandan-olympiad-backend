@@ -211,28 +211,35 @@ router.get("/list", async (req, res) => {
     );
     const grounds = queryList(req.query.ground || req.query.eventGround);
     const statuses = queryList(req.query.status).map((value) => value.toLowerCase());
+    const teamIds = queryList(req.query.team).filter((id) =>
+      mongoose.Types.ObjectId.isValid(id),
+    );
     if (eventTypes.length) filter.eventType = matchAny(eventTypes);
     if (sportIds.length) filter.sport = { $in: sportIds };
     if (grounds.length) filter.eventGround = matchAny(grounds);
     const statusMatch = statusClauses(statuses);
+    const andClauses = [];
     if (req.query.q) {
       const q = escapeRegex(String(req.query.q).trim());
-      filter.$or = [
-        { eventName: new RegExp(q, "i") },
-        { eventGround: new RegExp(q, "i") },
-        { eventType: new RegExp(q, "i") },
-      ];
+      andClauses.push({
+        $or: [
+          { eventName: new RegExp(q, "i") },
+          { eventGround: new RegExp(q, "i") },
+          { eventType: new RegExp(q, "i") },
+        ],
+      });
+    }
+    if (teamIds.length) {
+      andClauses.push({
+        $or: [{ team1: { $in: teamIds } }, { team2: { $in: teamIds } }],
+      });
     }
     if (statusMatch.length === 1) {
       Object.assign(filter, statusMatch[0]);
     } else if (statusMatch.length > 1) {
-      const searchOr = filter.$or;
-      delete filter.$or;
-      filter.$and = [
-        ...(searchOr ? [{ $or: searchOr }] : []),
-        { $or: statusMatch },
-      ];
+      andClauses.push({ $or: statusMatch });
     }
+    if (andClauses.length) filter.$and = andClauses;
 
     const [total, data] = await Promise.all([
       Object.keys(filter).length
