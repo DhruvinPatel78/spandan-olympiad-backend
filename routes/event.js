@@ -7,16 +7,15 @@ const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { resolveFileUrl } = require("../utils/r2");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const {
+  canViewEvents,
+  canManageEvents,
+  canRunEvents,
+} = require("../utils/roles");
 
 const router = express.Router();
 
 const EVENT_TYPES = new Set(["male", "female", "mixed"]);
-
-const isAdmin = (role) => String(role || "").toLowerCase() === "admin";
-const isStaff = (role) => {
-  const r = String(role || "").toLowerCase();
-  return r === "admin" || r === "manager";
-};
 
 const toObjectId = (value) => {
   if (!value) return null;
@@ -195,7 +194,7 @@ const statusClauses = (statuses) => {
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
+  if (!canViewEvents(req.user.role)) {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
@@ -263,7 +262,7 @@ router.get("/list", async (req, res) => {
 
 router.get("/getInfo/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
+  if (!canViewEvents(req.user.role)) {
     return res.status(403).json({ message: "Admin or manager access required." });
   }
   try {
@@ -280,8 +279,8 @@ router.get("/getInfo/:id", async (req, res) => {
 
 router.post("/add", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isAdmin(req.user.role)) {
-    return res.status(403).json({ message: "Admin access required." });
+  if (!canManageEvents(req.user.role)) {
+    return res.status(403).json({ message: "Admin or sports access required." });
   }
   try {
     const fields = pickEventFields(req.body);
@@ -314,8 +313,8 @@ router.post("/add", async (req, res) => {
 
 router.patch("/update/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isAdmin(req.user.role)) {
-    return res.status(403).json({ message: "Admin access required." });
+  if (!canManageEvents(req.user.role)) {
+    return res.status(403).json({ message: "Admin or sports access required." });
   }
   try {
     const row = await Event.findById(req.params.id);
@@ -363,8 +362,8 @@ router.patch("/update/:id", async (req, res) => {
 
 router.patch("/check-in/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canRunEvents(req.user.role)) {
+    return res.status(403).json({ message: "Admin, manager, or sports access required." });
   }
   try {
     const row = await Event.findById(req.params.id);
@@ -379,7 +378,7 @@ router.patch("/check-in/:id", async (req, res) => {
     }
 
     const previous = row.toObject();
-    const admin = isAdmin(req.user.role);
+    const admin = canManageEvents(req.user.role);
     const hasTeam1 = Object.prototype.hasOwnProperty.call(
       req.body || {},
       "checkInTeam1",
@@ -459,8 +458,8 @@ router.patch("/check-in/:id", async (req, res) => {
 // Start an event. Both teams must be checked in first.
 router.patch("/start/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canRunEvents(req.user.role)) {
+    return res.status(403).json({ message: "Admin, manager, or sports access required." });
   }
   try {
     const row = await Event.findById(req.params.id);
@@ -505,8 +504,8 @@ router.patch("/start/:id", async (req, res) => {
 // End a started event and record the winning team.
 router.patch("/end/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
-    return res.status(403).json({ message: "Admin or manager access required." });
+  if (!canRunEvents(req.user.role)) {
+    return res.status(403).json({ message: "Admin, manager, or sports access required." });
   }
   try {
     const row = await Event.findById(req.params.id);
@@ -563,8 +562,8 @@ router.patch("/end/:id", async (req, res) => {
 
 router.delete("/delete", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isAdmin(req.user.role)) {
-    return res.status(403).json({ message: "Admin access required." });
+  if (!canManageEvents(req.user.role)) {
+    return res.status(403).json({ message: "Admin or sports access required." });
   }
   try {
     const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];

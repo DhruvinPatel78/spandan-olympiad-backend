@@ -4,6 +4,7 @@ const Player = require("../models/player");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const { designationList, uniqueTextValues } = require("../utils/designationQuery");
 const { isAdmin, isStaff } = require("../utils/roles");
 
 const router = express.Router();
@@ -110,6 +111,20 @@ const toPublic = (row) => {
 
 router.use(verifyToken());
 
+router.get("/designations", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const raw = await SportsConvenor.distinct("designation");
+    return res.status(200).json({ data: uniqueTextValues(raw) });
+  } catch (error) {
+    console.error("sports convenor designations failed", error);
+    return res.status(500).json({ message: "Could not load designations." });
+  }
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!isStaff(req.user.role)) {
@@ -123,6 +138,14 @@ router.get("/list", async (req, res) => {
     applyIdsFilter(filter, req.query.ids);
     const regions = queryList(req.query.region).map((item) => item.toUpperCase());
     if (regions.length) filter.region = { $in: regions };
+    const designations = designationList(req.query.designation);
+    if (designations.length) {
+      filter.designation = {
+        $in: designations.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
     if (req.query.q) {
       const raw = String(req.query.q).trim();
       const q = new RegExp(escapeRegex(raw), "i");

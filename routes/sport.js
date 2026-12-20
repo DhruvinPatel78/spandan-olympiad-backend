@@ -5,7 +5,7 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 const {
   isAdmin,
   isStaff,
-  canManageAccommodation,
+  canViewTeams,
 } = require("../utils/roles");
 
 const router = express.Router();
@@ -44,7 +44,7 @@ router.use(verifyToken());
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewTeams(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -86,7 +86,7 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewTeams(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {

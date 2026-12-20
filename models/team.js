@@ -29,6 +29,27 @@ const caretakerSchema = new mongoose.Schema(
       min: 1,
       default: 1,
     },
+    // Only used when the caretaker's gender differs from a male/female team.
+    accommodation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Accommodation",
+      default: null,
+    },
+    accommodationNote: { type: String, default: "", trim: true },
+  },
+  { _id: false },
+);
+
+// Separate stay for a player whose gender differs from a male/female team.
+const playerAccommodationSchema = new mongoose.Schema(
+  {
+    player: { type: mongoose.Schema.Types.ObjectId, ref: "Player", required: true },
+    accommodation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Accommodation",
+      default: null,
+    },
+    accommodationNote: { type: String, default: "", trim: true },
   },
   { _id: false },
 );
@@ -64,6 +85,11 @@ const teamSchema = new mongoose.Schema(
     contactPersonNumber: { type: String, required: true, trim: true },
     managerName: { type: String, default: "", trim: true },
     managerNumber: { type: String, default: "", trim: true },
+    managerGender: {
+      type: String,
+      enum: ["male", "female", "other", ""],
+      default: "",
+    },
     managerTShirtSize: {
       type: String,
       enum: [...Player.T_SHIRT_SIZES, ""],
@@ -76,6 +102,11 @@ const teamSchema = new mongoose.Schema(
     },
     coachName: { type: String, default: "", trim: true },
     coachNumber: { type: String, default: "", trim: true },
+    coachGender: {
+      type: String,
+      enum: ["male", "female", "other", ""],
+      default: "",
+    },
     coachTShirtSize: {
       type: String,
       enum: Player.T_SHIRT_SIZES,
@@ -86,7 +117,21 @@ const teamSchema = new mongoose.Schema(
       min: 1,
       default: 1,
     },
+    // Separate stay for a manager/coach whose gender differs from a male/female team.
+    managerAccommodation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Accommodation",
+      default: null,
+    },
+    managerAccommodationNote: { type: String, default: "", trim: true },
+    coachAccommodation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Accommodation",
+      default: null,
+    },
+    coachAccommodationNote: { type: String, default: "", trim: true },
     caretakers: { type: [caretakerSchema], default: [] },
+    playerAccommodations: { type: [playerAccommodationSchema], default: [] },
     players: [
       {
         type: mongoose.Schema.Types.ObjectId,

@@ -5,6 +5,7 @@ const ROLE = {
   ACCOMMODATION_MANAGER: "accommodation_manager",
   SAMAJ: "samaj",
   TRAVEL: "travel",
+  SPORTS: "sports",
 };
 
 /** Roles that can be assigned when creating portal users. */
@@ -14,6 +15,7 @@ const PORTAL_USER_ROLES = [
   ROLE.ACCOMMODATION_MANAGER,
   ROLE.SAMAJ,
   ROLE.TRAVEL,
+  ROLE.SPORTS,
 ];
 
 /** Full staff (events, users list, broad module access). */
@@ -46,8 +48,21 @@ const isSamaj = (role) => normalizeRole(role) === ROLE.SAMAJ;
 
 const isTravel = (role) => normalizeRole(role) === ROLE.TRAVEL;
 
+const isSports = (role) => normalizeRole(role) === ROLE.SPORTS;
+
 const canManageAccommodation = (role) =>
   ACCOMMODATION_ACCESS_ROLES.includes(normalizeRole(role));
+
+/** Teams are read-only for Sports users. */
+const canViewTeams = (role) => canManageAccommodation(role) || isSports(role);
+
+const canViewEvents = (role) => isStaff(role) || isSports(role);
+
+/** Add, update, and delete events. */
+const canManageEvents = (role) => isAdmin(role) || isSports(role);
+
+/** Check-in, start, and end events. */
+const canRunEvents = (role) => isStaff(role) || isSports(role);
 
 const canAccessVisitors = (role) =>
   VISITOR_ACCESS_ROLES.includes(normalizeRole(role));
@@ -56,7 +71,7 @@ const canAccessTravel = (role) =>
   TRAVEL_ACCESS_ROLES.includes(normalizeRole(role));
 
 const canAccessDashboard = (role) =>
-  canAccessVisitors(role) || isTravel(role);
+  canAccessVisitors(role) || isTravel(role) || isSports(role);
 
 const roleLabel = (role) => {
   const value = normalizeRole(role);
@@ -65,6 +80,7 @@ const roleLabel = (role) => {
   if (value === ROLE.MANAGER) return "Manager";
   if (value === ROLE.SAMAJ) return "Samaj";
   if (value === ROLE.TRAVEL) return "Travel";
+  if (value === ROLE.SPORTS) return "Sports";
   if (value === ROLE.PARTICIPANT) return "Participant";
   return value || "—";
 };
@@ -81,7 +97,12 @@ module.exports = {
   isStaff,
   isSamaj,
   isTravel,
+  isSports,
   canManageAccommodation,
+  canViewTeams,
+  canViewEvents,
+  canManageEvents,
+  canRunEvents,
   canAccessVisitors,
   canAccessTravel,
   canAccessDashboard,
