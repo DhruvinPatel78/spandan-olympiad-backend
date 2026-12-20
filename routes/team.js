@@ -152,9 +152,135 @@ const normalizeCaretakers = (value) => {
         gender: normalizeCaretakerGender(item?.gender),
         tShirtSize,
         tShirtQuantity: tShirtSize ? shirtQuantity(item?.tShirtQuantity) : 1,
+        accommodation: item?.accommodation || null,
+        accommodationNote: String(item?.accommodationNote || "").trim(),
       };
     })
     .filter((item) => !isEmptyCaretaker(item));
+};
+
+const isCaretakerGenderMismatch = (teamType, gender) => {
+  const type = String(teamType || "").trim().toLowerCase();
+  return (
+    (type === "male" || type === "female") &&
+    Boolean(gender) &&
+    gender !== type
+  );
+};
+
+const refId = (value) => {
+  if (!value) return null;
+  if (value instanceof mongoose.Types.ObjectId) return String(value);
+  if (typeof value === "object") {
+    const nested = value._id || value.id;
+    if (nested instanceof mongoose.Types.ObjectId) return String(nested);
+    const id = typeof nested === "string" ? nested.trim() : "";
+    return mongoose.Types.ObjectId.isValid(id) ? id : null;
+  }
+  const id = String(value).trim();
+  return mongoose.Types.ObjectId.isValid(id) ? id : null;
+};
+
+const caretakerKey = (item) =>
+  `${String(item?.name || "").trim().toLowerCase()}|${String(item?.number || "").trim()}`;
+
+/**
+ * Team edits don't send caretaker accommodation, so carry it over from the saved
+ * caretaker with the same name + number.
+ */
+const carryCaretakerAccommodation = (incoming = [], previous = []) => {
+  const byKey = new Map(
+    (previous || []).map((item) => [caretakerKey(item), item]),
+  );
+  return incoming.map((item) => {
+    if (refId(item.accommodation)) return item;
+    const saved = byKey.get(caretakerKey(item));
+    return saved
+      ? {
+          ...item,
+          accommodation: refId(saved.accommodation),
+          accommodationNote: saved.accommodationNote || "",
+        }
+      : item;
+  });
+};
+
+/** Separate caretaker accommodation only applies while the team needs it and genders differ. */
+const settleCaretakerAccommodation = (caretakers, { teamType, hasAccommodation }) =>
+  (caretakers || []).map((item) => {
+    const keep = hasAccommodation && isCaretakerGenderMismatch(teamType, item.gender);
+    return {
+      ...item,
+      accommodation: keep ? refId(item.accommodation) : null,
+      accommodationNote: keep ? String(item.accommodationNote || "").trim() : "",
+    };
+  });
+
+const STAFF_ROLES = ["manager", "coach"];
+
+/** Same rule as caretakers, for the manager and coach fields on the team itself. */
+const settleStaffAccommodation = (source, { teamType, hasAccommodation }) =>
+  Object.fromEntries(
+    STAFF_ROLES.flatMap((role) => {
+      const keep =
+        hasAccommodation &&
+        isCaretakerGenderMismatch(
+          teamType,
+          normalizeCaretakerGender(source?.[`${role}Gender`]),
+        );
+      return [
+        [`${role}Accommodation`, keep ? refId(source?.[`${role}Accommodation`]) : null],
+        [
+          `${role}AccommodationNote`,
+          keep ? String(source?.[`${role}AccommodationNote`] || "").trim() : "",
+        ],
+      ];
+    }),
+  );
+
+/**
+ * Keep player stays only for current team players whose gender differs from the team,
+ * one entry per player, and only while the team needs accommodation.
+ */
+const settlePlayerAccommodation = async (
+  entries,
+  { teamType, hasAccommodation, playerIds },
+) => {
+  if (!hasAccommodation) return [];
+  const teamPlayerIds = new Set((playerIds || []).map(refId).filter(Boolean));
+  const byPlayer = new Map();
+  (entries || []).forEach((entry) => {
+    const player = refId(entry?.player);
+    const accommodation = refId(entry?.accommodation);
+    if (!player || !accommodation || !teamPlayerIds.has(player)) return;
+    byPlayer.set(player, {
+      player,
+      accommodation,
+      accommodationNote: String(entry?.accommodationNote || "").trim(),
+    });
+  });
+  if (!byPlayer.size) return [];
+  const players = await Player.find({ _id: { $in: [...byPlayer.keys()] } })
+    .select("gender")
+    .lean();
+  const mismatched = new Set(
+    players
+      .filter((player) => isCaretakerGenderMismatch(teamType, player.gender))
+      .map((player) => String(player._id)),
+  );
+  return [...byPlayer.values()].filter((entry) => mismatched.has(entry.player));
+};
+
+const publicCaretakerAccommodation = (value) => {
+  const id = refId(value);
+  if (!id) return null;
+  const populated =
+    value && typeof value === "object" && !(value instanceof mongoose.Types.ObjectId);
+  return {
+    id,
+    name: populated ? value.name || "" : "",
+    address: populated ? value.address || "" : "",
+  };
 };
 
 const withFreshFileUrls = (team) => {
@@ -202,12 +328,37 @@ const withFreshFileUrls = (team) => {
   ).trim();
   data.coachName = capitalName(data.coachName || "");
   data.coachNumber = String(data.coachNumber || "").trim();
+  data.managerGender = normalizeCaretakerGender(data.managerGender);
+  data.coachGender = normalizeCaretakerGender(data.coachGender);
+  data.playerAccommodations = (data.playerAccommodations || [])
+    .map((entry) => ({
+      player: refId(entry?.player),
+      accommodation: publicCaretakerAccommodation(entry?.accommodation),
+      accommodationNote: String(entry?.accommodationNote || "").trim(),
+    }))
+    .filter((entry) => entry.player);
+  STAFF_ROLES.forEach((role) => {
+    data[`${role}Accommodation`] = publicCaretakerAccommodation(
+      data[`${role}Accommodation`],
+    );
+    data[`${role}AccommodationNote`] = String(
+      data[`${role}AccommodationNote`] || "",
+    ).trim();
+    data[`${role}GenderMismatch`] = isCaretakerGenderMismatch(
+      data.teamType,
+      data[`${role}Gender`],
+    );
+  });
   data.coachTShirtSize = String(data.coachTShirtSize || "M").trim() || "M";
   data.coachTShirtQuantity = Math.max(
     1,
     Math.floor(Number(data.coachTShirtQuantity) || 1),
   );
-  data.caretakers = normalizeCaretakers(data.caretakers);
+  data.caretakers = normalizeCaretakers(data.caretakers).map((item) => ({
+    ...item,
+    accommodation: publicCaretakerAccommodation(item.accommodation),
+    genderMismatch: isCaretakerGenderMismatch(data.teamType, item.gender),
+  }));
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
       if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
@@ -257,8 +408,17 @@ const toBoolean = (value) => value === true || value === "true";
 
 const pickTeamFields = (body = {}) => {
   const hasAccommodation = toBoolean(body.hasAccommodation);
+  const base = pickBaseTeamFields(body);
   return {
-    ...pickBaseTeamFields(body),
+    ...base,
+    caretakers: settleCaretakerAccommodation(base.caretakers, {
+      teamType: base.teamType,
+      hasAccommodation,
+    }),
+    ...settleStaffAccommodation(
+      { ...body, managerGender: base.managerGender, coachGender: base.coachGender },
+      { teamType: base.teamType, hasAccommodation },
+    ),
     hasAccommodation,
     accommodation: hasAccommodation ? toObjectId(body.accommodation) : null,
     accommodationNote: hasAccommodation
@@ -288,6 +448,7 @@ const pickBaseTeamFields = (body = {}) => ({
   managerNumber: String(
     body.managerNumber || body.contactPersonNumber || "",
   ).trim(),
+  managerGender: normalizeCaretakerGender(body.managerGender),
   managerTShirtSize: String(body.managerTShirtSize || "").trim().toUpperCase(),
   managerTShirtQuantity: (() => {
     const rawCount = Number(body.managerTShirtQuantity);
@@ -295,6 +456,7 @@ const pickBaseTeamFields = (body = {}) => ({
   })(),
   coachName: capitalName(body.coachName || ""),
   coachNumber: String(body.coachNumber || "").trim(),
+  coachGender: normalizeCaretakerGender(body.coachGender),
   coachTShirtSize: String(body.coachTShirtSize || "M").trim().toUpperCase(),
   coachTShirtQuantity: (() => {
     const rawCount = Number(body.coachTShirtQuantity);
@@ -418,7 +580,17 @@ const populateTeamMeta = (query) =>
     .populate({
       path: "accommodation",
       select: "name address contactPersonName contactPersonNumber active",
-    });
+    })
+    .populate({
+      path: "caretakers.accommodation",
+      select: "name address active",
+    })
+    .populate({
+      path: "playerAccommodations.accommodation",
+      select: "name address active",
+    })
+    .populate({ path: "managerAccommodation", select: "name address active" })
+    .populate({ path: "coachAccommodation", select: "name address active" });
 
 const populatePlayers = (query) =>
   populateTeamMeta(query).populate({
@@ -638,7 +810,10 @@ router.patch("/update/:id", async (req, res) => {
         ? req.body.photoHd
         : row.photoHd,
       caretakers: Object.prototype.hasOwnProperty.call(req.body, "caretakers")
-        ? req.body.caretakers
+        ? carryCaretakerAccommodation(
+            normalizeCaretakers(req.body.caretakers),
+            row.caretakers,
+          )
         : row.caretakers,
     };
     const fields = pickTeamFields(merged);
@@ -648,6 +823,14 @@ router.patch("/update/:id", async (req, res) => {
     }
 
     Object.assign(row, fields);
+    row.playerAccommodations = await settlePlayerAccommodation(
+      previous.playerAccommodations,
+      {
+        teamType: fields.teamType,
+        hasAccommodation: fields.hasAccommodation,
+        playerIds: fields.players,
+      },
+    );
     if (typeof req.body.active === "boolean") {
       row.active = req.body.active;
     }
@@ -710,6 +893,109 @@ router.patch("/accommodation/:id", async (req, res) => {
       row.accommodation = null;
       row.accommodationNote = note;
     }
+
+    const caretakerUpdates = Array.isArray(req.body?.caretakerAccommodations)
+      ? req.body.caretakerAccommodations
+      : null;
+    const staffUpdates =
+      req.body?.staffAccommodations && typeof req.body.staffAccommodations === "object"
+        ? req.body.staffAccommodations
+        : {};
+    const playerUpdates = Array.isArray(req.body?.playerAccommodations)
+      ? req.body.playerAccommodations
+      : null;
+    const requestedIds = [
+      ...new Set(
+        [
+          ...(caretakerUpdates || []),
+          ...(playerUpdates || []),
+          ...STAFF_ROLES.map((role) => staffUpdates[role]).filter(Boolean),
+        ]
+          .map((item) => refId(item?.accommodation))
+          .filter(Boolean),
+      ),
+    ];
+    if (requestedIds.length) {
+      const found = await Accommodation.find({
+        _id: { $in: requestedIds },
+        active: { $ne: false },
+      })
+        .select("_id")
+        .lean();
+      if (found.length !== requestedIds.length) {
+        return res
+          .status(400)
+          .json({ message: "Selected separate accommodation was not found." });
+      }
+    }
+
+    const staff = {
+      managerGender: row.managerGender,
+      coachGender: row.coachGender,
+      managerAccommodation: row.managerAccommodation,
+      managerAccommodationNote: row.managerAccommodationNote,
+      coachAccommodation: row.coachAccommodation,
+      coachAccommodationNote: row.coachAccommodationNote,
+    };
+    STAFF_ROLES.forEach((role) => {
+      const update = staffUpdates[role];
+      if (!update || typeof update !== "object") return;
+      staff[`${role}Accommodation`] = refId(update.accommodation);
+      staff[`${role}AccommodationNote`] = String(update.accommodationNote || "").trim();
+    });
+    Object.assign(
+      row,
+      settleStaffAccommodation(staff, {
+        teamType: row.teamType,
+        hasAccommodation: row.hasAccommodation,
+      }),
+    );
+
+    const caretakers = (row.caretakers || []).map((item) =>
+      typeof item?.toObject === "function" ? item.toObject() : { ...item },
+    );
+    if (caretakerUpdates) {
+      caretakerUpdates.forEach((update) => {
+        const index = Number(update?.index);
+        if (!Number.isInteger(index) || !caretakers[index]) return;
+        caretakers[index].accommodation = refId(update?.accommodation);
+        caretakers[index].accommodationNote = String(
+          update?.accommodationNote || "",
+        ).trim();
+      });
+    }
+    row.caretakers = settleCaretakerAccommodation(caretakers, {
+      teamType: row.teamType,
+      hasAccommodation: row.hasAccommodation,
+    });
+
+    const playerEntries = new Map(
+      (row.playerAccommodations || []).map((entry) => [
+        refId(entry.player),
+        {
+          player: refId(entry.player),
+          accommodation: refId(entry.accommodation),
+          accommodationNote: entry.accommodationNote || "",
+        },
+      ]),
+    );
+    (playerUpdates || []).forEach((update) => {
+      const player = refId(update?.player);
+      if (!player) return;
+      playerEntries.set(player, {
+        player,
+        accommodation: refId(update?.accommodation),
+        accommodationNote: String(update?.accommodationNote || "").trim(),
+      });
+    });
+    row.playerAccommodations = await settlePlayerAccommodation(
+      [...playerEntries.values()],
+      {
+        teamType: row.teamType,
+        hasAccommodation: row.hasAccommodation,
+        playerIds: row.players,
+      },
+    );
     await row.save();
 
     const populated = await populatePlayers(Team.findById(row._id));
