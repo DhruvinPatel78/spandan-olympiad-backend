@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const Accommodation = require("../models/accommodation");
 const Team = require("../models/team");
+const Player = require("../models/player");
 const Visitor = require("../models/visitor");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
@@ -17,6 +18,43 @@ const countsByAccommodation = async (Model, ids = []) => {
   const rows = await Model.aggregate([
     { $match: { accommodation: { $in: ids } } },
     { $group: { _id: "$accommodation", count: { $sum: 1 } } },
+  ]);
+  return new Map(
+    rows.map((row) => [String(row._id), Number(row.count) || 0]),
+  );
+};
+
+// People staying apart from their team: gender-mismatched manager, coach,
+// caretakers, and players.
+const separateStayCounts = async (ids = []) => {
+  if (!ids.length) return new Map();
+  const rows = await Team.aggregate([
+    {
+      $project: {
+        stays: {
+          $concatArrays: [
+            ["$managerAccommodation", "$coachAccommodation"],
+            {
+              $map: {
+                input: { $ifNull: ["$caretakers", []] },
+                as: "row",
+                in: "$$row.accommodation",
+              },
+            },
+            {
+              $map: {
+                input: { $ifNull: ["$playerAccommodations", []] },
+                as: "row",
+                in: "$$row.accommodation",
+              },
+            },
+          ],
+        },
+      },
+    },
+    { $unwind: "$stays" },
+    { $match: { stays: { $in: ids } } },
+    { $group: { _id: "$stays", count: { $sum: 1 } } },
   ]);
   return new Map(
     rows.map((row) => [String(row._id), Number(row.count) || 0]),
@@ -84,8 +122,9 @@ router.get("/list", async (req, res) => {
     const accommodationIds = data
       .map((row) => row._id)
       .filter((id) => mongoose.Types.ObjectId.isValid(id));
-    const [teamCounts, visitorCounts] = await Promise.all([
+    const [teamCounts, otherCounts, visitorCounts] = await Promise.all([
       countsByAccommodation(Team, accommodationIds),
+      separateStayCounts(accommodationIds),
       countsByAccommodation(Visitor, accommodationIds),
     ]);
     return res.status(200).json({
@@ -98,6 +137,7 @@ router.get("/list", async (req, res) => {
           ...row,
           id,
           teamCount: teamCounts.get(id) || 0,
+          otherCount: otherCounts.get(id) || 0,
           visitorCount: visitorCounts.get(id) || 0,
           _id: undefined,
           __v: undefined,
@@ -107,6 +147,105 @@ router.get("/list", async (req, res) => {
   } catch (error) {
     console.error("accommodation list failed", error);
     return res.status(500).json({ message: "Could not load accommodations." });
+  }
+});
+
+router.get("/others/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ message: "Invalid accommodation id." });
+  }
+  try {
+    const id = new mongoose.Types.ObjectId(req.params.id);
+    const teams = await Team.find({
+      $or: [
+        { managerAccommodation: id },
+        { coachAccommodation: id },
+        { "caretakers.accommodation": id },
+        { "playerAccommodations.accommodation": id },
+      ],
+    })
+      .select(
+        "teamName region hasAccommodation accommodation accommodationNote managerName managerNumber managerGender managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachAccommodation coachAccommodationNote caretakers playerAccommodations",
+      )
+      .sort({ teamName: 1 })
+      .lean();
+    const same = (value) => value && String(value) === String(id);
+    const playerIds = teams.flatMap((team) =>
+      (team.playerAccommodations || [])
+        .filter((entry) => same(entry?.accommodation))
+        .map((entry) => entry.player),
+    );
+    const players = playerIds.length
+      ? await Player.find({ _id: { $in: playerIds } })
+          .select("firstName lastName mobile gender")
+          .lean()
+      : [];
+    const playersById = new Map(
+      players.map((player) => [String(player._id), player]),
+    );
+    const data = [];
+    teams.forEach((team) => {
+      const base = {
+        teamId: String(team._id),
+        teamName: team.teamName || "",
+        region: team.region || "",
+        teamHasAccommodation: Boolean(team.hasAccommodation),
+        teamAccommodation: team.accommodation ? String(team.accommodation) : "",
+        teamAccommodationNote: team.accommodationNote || "",
+        accommodation: String(id),
+      };
+      ["manager", "coach"].forEach((role) => {
+        if (!same(team[`${role}Accommodation`])) return;
+        data.push({
+          ...base,
+          id: `${base.teamId}:${role}`,
+          role,
+          name: team[`${role}Name`] || "",
+          number: team[`${role}Number`] || "",
+          gender: team[`${role}Gender`] || "",
+          accommodationNote: team[`${role}AccommodationNote`] || "",
+        });
+      });
+      (team.caretakers || []).forEach((caretaker, index) => {
+        if (!same(caretaker?.accommodation)) return;
+        data.push({
+          ...base,
+          id: `${base.teamId}:caretaker:${index}`,
+          index,
+          role: "caretaker",
+          name: caretaker.name || "",
+          number: caretaker.number || "",
+          gender: caretaker.gender || "",
+          accommodationNote: caretaker.accommodationNote || "",
+        });
+      });
+      (team.playerAccommodations || []).forEach((entry) => {
+        if (!same(entry?.accommodation)) return;
+        const playerId = String(entry.player || "");
+        const player = playersById.get(playerId);
+        data.push({
+          ...base,
+          id: `${base.teamId}:player:${playerId}`,
+          playerId,
+          role: "player",
+          name: [player?.firstName, player?.lastName]
+            .map((part) => String(part || "").trim())
+            .filter(Boolean)
+            .join(" "),
+          number: player?.mobile || "",
+          gender: player?.gender || "",
+          accommodationNote: entry.accommodationNote || "",
+        });
+      });
+    });
+    return res.status(200).json({ total: data.length, data });
+  } catch (error) {
+    console.error("accommodation others failed", error);
+    return res.status(500).json({ message: "Could not load others." });
   }
 });
 
