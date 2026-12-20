@@ -192,6 +192,14 @@ router.get("/list", async (req, res) => {
     if (regions.length) filter.region = { $in: regions };
     const modes = queryList(req.query.modeOfTravel);
     if (modes.length) filter.modeOfTravel = { $in: modes };
+    const stations = queryList(req.query.station);
+    if (stations.length) {
+      filter.station = {
+        $in: stations.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
     const date = toIsoDate(req.query.date);
     if (date) filter.date = date;
     if (req.query.q) {

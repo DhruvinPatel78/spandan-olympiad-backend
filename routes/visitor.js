@@ -534,6 +534,43 @@ router.get("/travel-modes", async (req, res) => {
   }
 });
 
+router.get("/stations", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canAccessVisitors(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const scope = isSamaj(req.user.role)
+      ? { memberType: { $in: SAMAJ_MEMBER_TYPES } }
+      : {};
+    const [arrivalRaw, departureRaw] = await Promise.all([
+      Visitor.distinct("arrivalStation", scope),
+      Visitor.distinct("departureStation", scope),
+    ]);
+    const uniqueSorted = (values) => {
+      const byKey = new Map();
+      values.forEach((value) => {
+        const text = String(value || "").trim();
+        if (!/[\p{L}\p{N}]/u.test(text)) return;
+        const key = text.toLowerCase();
+        if (!byKey.has(key)) byKey.set(key, text);
+      });
+      return [...byKey.values()].sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: "base" }),
+      );
+    };
+    return res.status(200).json({
+      data: {
+        arrival: uniqueSorted(arrivalRaw),
+        departure: uniqueSorted(departureRaw),
+      },
+    });
+  } catch (error) {
+    console.error("visitor stations failed", error);
+    return res.status(500).json({ message: "Could not load stations." });
+  }
+});
+
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!canAccessVisitors(req.user.role)) {
@@ -561,6 +598,22 @@ router.get("/list", async (req, res) => {
     if (departureModes.length) {
       filter.departureTravelMode = {
         $in: departureModes.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
+    const arrivalStations = queryList(req.query.arrivalStation);
+    if (arrivalStations.length) {
+      filter.arrivalStation = {
+        $in: arrivalStations.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
+    const departureStations = queryList(req.query.departureStation);
+    if (departureStations.length) {
+      filter.departureStation = {
+        $in: departureStations.map(
           (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
         ),
       };
