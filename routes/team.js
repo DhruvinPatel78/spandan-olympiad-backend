@@ -12,6 +12,7 @@ const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 const {
   isStaff,
   canManageAccommodation,
+  canViewTeams,
 } = require("../utils/roles");
 
 const router = express.Router();
@@ -617,7 +618,7 @@ const matchAny = (values) => ({
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewTeams(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -699,13 +700,13 @@ router.get("/list", async (req, res) => {
 
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewTeams(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
     // Picker/options only — never hydrate every team's full player roster.
     const data = await Team.find({ active: { $ne: false } })
-      .select("teamName teamType region")
+      .select("teamName teamType region sport")
       .sort({ teamName: 1 })
       .lean();
     return res.status(200).json(
@@ -714,6 +715,7 @@ router.get("/get-all-list", async (req, res) => {
         teamName: row.teamName,
         teamType: row.teamType,
         region: row.region,
+        sport: row.sport ? String(row.sport) : "",
       })),
     );
   } catch (error) {
@@ -724,7 +726,7 @@ router.get("/get-all-list", async (req, res) => {
 
 router.get("/getInfo/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewTeams(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
