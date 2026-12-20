@@ -19,6 +19,8 @@ const {
   canAccessTravel,
   canAccessVisitors,
   canAccessDashboard,
+  canViewTeams,
+  canViewEvents,
 } = require("../utils/roles");
 
 const router = express.Router();
@@ -57,8 +59,8 @@ router.get("/summary", async (req, res) => {
       tshirts,
     ] = await Promise.all([
       staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
-      lodging ? Team.estimatedDocumentCount() : Promise.resolve(null),
-      staff ? Event.estimatedDocumentCount() : Promise.resolve(null),
+      canViewTeams(req.user.role) ? Team.estimatedDocumentCount() : Promise.resolve(null),
+      canViewEvents(req.user.role) ? Event.estimatedDocumentCount() : Promise.resolve(null),
       lodging
         ? Accommodation.estimatedDocumentCount()
         : Promise.resolve(null),

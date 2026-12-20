@@ -6,6 +6,7 @@ const MeetingLocation = require("../models/meetingLocation");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
+const { designationList, uniqueTextValues } = require("../utils/designationQuery");
 const {
   isAdmin,
   isStaff,
@@ -547,27 +548,32 @@ router.get("/stations", async (req, res) => {
       Visitor.distinct("arrivalStation", scope),
       Visitor.distinct("departureStation", scope),
     ]);
-    const uniqueSorted = (values) => {
-      const byKey = new Map();
-      values.forEach((value) => {
-        const text = String(value || "").trim();
-        if (!/[\p{L}\p{N}]/u.test(text)) return;
-        const key = text.toLowerCase();
-        if (!byKey.has(key)) byKey.set(key, text);
-      });
-      return [...byKey.values()].sort((a, b) =>
-        a.localeCompare(b, undefined, { sensitivity: "base" }),
-      );
-    };
     return res.status(200).json({
       data: {
-        arrival: uniqueSorted(arrivalRaw),
-        departure: uniqueSorted(departureRaw),
+        arrival: uniqueTextValues(arrivalRaw),
+        departure: uniqueTextValues(departureRaw),
       },
     });
   } catch (error) {
     console.error("visitor stations failed", error);
     return res.status(500).json({ message: "Could not load stations." });
+  }
+});
+
+router.get("/designations", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canAccessVisitors(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const scope = isSamaj(req.user.role)
+      ? { memberType: { $in: SAMAJ_MEMBER_TYPES } }
+      : {};
+    const raw = await Visitor.distinct("membersDesignation", scope);
+    return res.status(200).json({ data: uniqueTextValues(raw) });
+  } catch (error) {
+    console.error("visitor designations failed", error);
+    return res.status(500).json({ message: "Could not load designations." });
   }
 });
 
@@ -614,6 +620,14 @@ router.get("/list", async (req, res) => {
     if (departureStations.length) {
       filter.departureStation = {
         $in: departureStations.map(
+          (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
+        ),
+      };
+    }
+    const designations = designationList(req.query.designation);
+    if (designations.length) {
+      filter.membersDesignation = {
+        $in: designations.map(
           (value) => new RegExp(`^\\s*${escapeRegex(value)}\\s*$`, "i"),
         ),
       };
