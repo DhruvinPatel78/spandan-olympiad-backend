@@ -93,6 +93,11 @@ const findLink = async (token) => {
   return RegionMediaLink.findOne({ token: value }).lean();
 };
 
+const uploadEnabled = (link) => link?.active !== false;
+
+const UPLOAD_CLOSED_MESSAGE =
+  "Photo upload is closed for this region. You can only view photos.";
+
 const regionTeamFilter = (region) => ({
   active: { $ne: false },
   region: new RegExp(`^${String(region).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
@@ -143,13 +148,14 @@ const regionPhotoCounts = async () => {
 
 const mediaLinkList = async () => {
   const [links, counts] = await Promise.all([
-    RegionMediaLink.find({}).select("region token").lean(),
+    RegionMediaLink.find({}).select("region token active").lean(),
     regionPhotoCounts(),
   ]);
   return {
     data: links.map((link) => ({
       region: link.region,
       token: link.token,
+      active: uploadEnabled(link),
     })),
     counts,
   };
@@ -197,6 +203,34 @@ router.post("/generate", verifyToken(), async (req, res) => {
   }
 });
 
+router.patch("/:region/status", verifyToken(), async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isAdmin(req.user.role)) {
+    return res.status(403).json({ message: "Admin access required." });
+  }
+  const region = String(req.params.region || "").trim().toUpperCase();
+  if (!REGION_CODES.has(region)) {
+    return res.status(404).json({ message: "Region not found." });
+  }
+  if (typeof req.body?.active !== "boolean") {
+    return res.status(400).json({ message: "Active must be true or false." });
+  }
+  try {
+    const link = await RegionMediaLink.findOneAndUpdate(
+      { region },
+      { $set: { active: req.body.active } },
+      { new: true },
+    ).lean();
+    if (!link) {
+      return res.status(404).json({ message: "Generate the link first." });
+    }
+    return res.status(200).json(await mediaLinkList());
+  } catch (error) {
+    console.error("region media status failed", error);
+    return res.status(500).json({ message: "Could not update the link." });
+  }
+});
+
 router.get("/public/:token", async (req, res) => {
   try {
     const link = await findLink(req.params.token);
@@ -211,6 +245,7 @@ router.get("/public/:token", async (req, res) => {
     return res.status(200).json({
       data: {
         region: link.region,
+        uploadEnabled: uploadEnabled(link),
         teams: teams.map((team) => ({
           id: String(team._id),
           teamName: team.teamName,
@@ -262,6 +297,7 @@ router.get("/public/:token/teams/:teamId", async (req, res) => {
     return res.status(200).json({
       data: {
         region: link.region,
+        uploadEnabled: uploadEnabled(link),
         team: { id: String(team._id), teamName: team.teamName },
         players,
       },
@@ -289,6 +325,9 @@ router.post(
       const link = await findLink(req.params.token);
       if (!link) {
         return res.status(404).json({ message: "This link is not valid." });
+      }
+      if (!uploadEnabled(link)) {
+        return res.status(403).json({ message: UPLOAD_CLOSED_MESSAGE });
       }
       if (
         !mongoose.Types.ObjectId.isValid(req.params.teamId) ||
@@ -383,6 +422,9 @@ router.delete(
       const link = await findLink(req.params.token);
       if (!link) {
         return res.status(404).json({ message: "This link is not valid." });
+      }
+      if (!uploadEnabled(link)) {
+        return res.status(403).json({ message: UPLOAD_CLOSED_MESSAGE });
       }
       if (
         !mongoose.Types.ObjectId.isValid(req.params.teamId) ||
