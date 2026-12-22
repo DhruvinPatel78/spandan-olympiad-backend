@@ -13,10 +13,10 @@ const {
   canAccessVisitors,
 } = require("../utils/roles");
 
-const countsByAccommodation = async (Model, ids = []) => {
+const countsByAccommodation = async (Model, ids = [], match = {}) => {
   if (!ids.length) return new Map();
   const rows = await Model.aggregate([
-    { $match: { accommodation: { $in: ids } } },
+    { $match: { ...match, accommodation: { $in: ids } } },
     { $group: { _id: "$accommodation", count: { $sum: 1 } } },
   ]);
   return new Map(
@@ -26,9 +26,10 @@ const countsByAccommodation = async (Model, ids = []) => {
 
 // People staying apart from their team: gender-mismatched manager, coach,
 // caretakers, and players.
-const separateStayCounts = async (ids = []) => {
+const separateStayCounts = async (ids = [], teamMatch = {}) => {
   if (!ids.length) return new Map();
   const rows = await Team.aggregate([
+    ...(Object.keys(teamMatch).length ? [{ $match: teamMatch }] : []),
     {
       $project: {
         stays: {
@@ -68,12 +69,49 @@ const PHONE_REGEX = /^(\+\d{1,3}[- ]?)?\d{10}$/;
 const escapeRegex = (value) =>
   String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const queryList = (value) => {
+  const raw = Array.isArray(value) ? value : String(value || "").split(",");
+  return [
+    ...new Set(raw.map((item) => String(item).trim()).filter(Boolean)),
+  ];
+};
+
+/**
+ * Teams store a region code; visitors store free-text region names. Matches
+ * the team and visitor list filters so counts agree with the linked tabs.
+ */
+const regionMatches = (regions = []) => {
+  if (!regions.length) return { team: {}, visitor: {} };
+  return {
+    team: {
+      region: {
+        $in: regions.map((value) => new RegExp(`^${escapeRegex(value)}$`, "i")),
+      },
+    },
+    visitor: {
+      regionName: {
+        $in: regions.map((value) => new RegExp(escapeRegex(value), "i")),
+      },
+    },
+  };
+};
+
 const pickFields = (body = {}) => ({
   name: String(body.name || "").trim(),
   address: String(body.address || "").trim(),
   contactPersonName: String(body.contactPersonName || "").trim(),
   contactPersonNumber: String(body.contactPersonNumber || "").trim(),
+  mapLocation: String(body.mapLocation || "").trim(),
 });
+
+const isWebUrl = (value) => {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+};
 
 const validateFields = (fields) => {
   if (!fields.name) {
@@ -87,6 +125,12 @@ const validateFields = (fields) => {
     !PHONE_REGEX.test(fields.contactPersonNumber)
   ) {
     return "Enter a valid contact person number.";
+  }
+  if (
+    fields.mapLocation &&
+    (fields.mapLocation.length > 2000 || !isWebUrl(fields.mapLocation))
+  ) {
+    return "Enter a valid map link starting with http:// or https://.";
   }
   return null;
 };
@@ -122,10 +166,11 @@ router.get("/list", async (req, res) => {
     const accommodationIds = data
       .map((row) => row._id)
       .filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const region = regionMatches(queryList(req.query.region));
     const [teamCounts, otherCounts, visitorCounts] = await Promise.all([
-      countsByAccommodation(Team, accommodationIds),
-      separateStayCounts(accommodationIds),
-      countsByAccommodation(Visitor, accommodationIds),
+      countsByAccommodation(Team, accommodationIds, region.team),
+      separateStayCounts(accommodationIds, region.team),
+      countsByAccommodation(Visitor, accommodationIds, region.visitor),
     ]);
     return res.status(200).json({
       total,
@@ -161,6 +206,7 @@ router.get("/others/:id", async (req, res) => {
   try {
     const id = new mongoose.Types.ObjectId(req.params.id);
     const teams = await Team.find({
+      ...regionMatches(queryList(req.query.region)).team,
       $or: [
         { managerAccommodation: id },
         { coachAccommodation: id },
@@ -335,6 +381,7 @@ router.patch("/update/:id", async (req, res) => {
       contactPersonNumber: has("contactPersonNumber")
         ? req.body.contactPersonNumber
         : row.contactPersonNumber,
+      mapLocation: has("mapLocation") ? req.body.mapLocation : row.mapLocation,
     });
     const invalid = validateFields(fields);
     if (invalid) {

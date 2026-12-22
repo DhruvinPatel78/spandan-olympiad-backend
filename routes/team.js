@@ -281,6 +281,7 @@ const publicCaretakerAccommodation = (value) => {
     id,
     name: populated ? value.name || "" : "",
     address: populated ? value.address || "" : "",
+    mapLocation: populated ? value.mapLocation || "" : "",
   };
 };
 
@@ -580,18 +581,25 @@ const populateTeamMeta = (query) =>
     })
     .populate({
       path: "accommodation",
-      select: "name address contactPersonName contactPersonNumber active",
+      select:
+        "name address contactPersonName contactPersonNumber mapLocation active",
     })
     .populate({
       path: "caretakers.accommodation",
-      select: "name address active",
+      select: "name address mapLocation active",
     })
     .populate({
       path: "playerAccommodations.accommodation",
-      select: "name address active",
+      select: "name address mapLocation active",
     })
-    .populate({ path: "managerAccommodation", select: "name address active" })
-    .populate({ path: "coachAccommodation", select: "name address active" });
+    .populate({
+      path: "managerAccommodation",
+      select: "name address mapLocation active",
+    })
+    .populate({
+      path: "coachAccommodation",
+      select: "name address mapLocation active",
+    });
 
 const populatePlayers = (query) =>
   populateTeamMeta(query).populate({
