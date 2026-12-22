@@ -6,6 +6,7 @@ const Accommodation = require("../models/accommodation");
 const User = require("../models/user");
 const ActivityLog = require("../models/activityLog");
 const Visitor = require("../models/visitor");
+const PaidVisitor = require("../models/paidVisitor");
 const SportsConvenor = require("../models/sportsConvenor");
 const Travel = require("../models/travel");
 const Tshirt = require("../models/tshirt");
@@ -57,6 +58,7 @@ router.get("/summary", async (req, res) => {
       sportsConvenors,
       travel,
       tshirts,
+      paidVisitors,
     ] = await Promise.all([
       staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
       canViewTeams(req.user.role) ? Team.estimatedDocumentCount() : Promise.resolve(null),
@@ -95,6 +97,9 @@ router.get("/summary", async (req, res) => {
       staff ? SportsConvenor.estimatedDocumentCount() : Promise.resolve(null),
       travelAccess ? Travel.estimatedDocumentCount() : Promise.resolve(null),
       staff ? Tshirt.estimatedDocumentCount() : Promise.resolve(null),
+      visitorAccess
+        ? PaidVisitor.estimatedDocumentCount()
+        : Promise.resolve(null),
     ]);
     const visitorTypes = visitorAccess && !travelOnly
       ? {
@@ -121,6 +126,7 @@ router.get("/summary", async (req, res) => {
         accommodations,
         visitors,
         visitorTypes,
+        paidVisitors,
         users,
         logs,
         sportsConvenors,

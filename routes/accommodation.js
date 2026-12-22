@@ -4,6 +4,7 @@ const Accommodation = require("../models/accommodation");
 const Team = require("../models/team");
 const Player = require("../models/player");
 const Visitor = require("../models/visitor");
+const PaidVisitor = require("../models/paidVisitor");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
@@ -439,6 +440,16 @@ router.delete("/delete", async (req, res) => {
       },
     );
     await Visitor.updateMany(
+      { accommodation: { $in: ids } },
+      {
+        $set: {
+          hasAccommodation: false,
+          accommodation: null,
+          accommodationNote: "",
+        },
+      },
+    );
+    await PaidVisitor.updateMany(
       { accommodation: { $in: ids } },
       {
         $set: {

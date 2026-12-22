@@ -75,6 +75,7 @@ const FIELD_LABELS = {
   timeOfArrival: "Time of arrival",
   modeOfTravel: "Arrival mode of travel",
   arrivalStation: "Arrival station",
+  arrivalDetails: "Arrival details",
   direction: "Travel type",
   date: "Date",
   time: "Time",
@@ -84,6 +85,7 @@ const FIELD_LABELS = {
   timeOfDeparture: "Time of departure",
   departureTravelMode: "Departure travel mode",
   departureStation: "Departure station",
+  departureDetails: "Departure details",
   eventName: "Event name",
   eventStartDateTime: "Event start",
   eventType: "Event type",
@@ -409,7 +411,7 @@ const getEntityLabel = (entityType, doc) => {
     return [kind, doc.region, when, doc.station].filter(Boolean).join(" · ");
   }
   if (entityType === "event") return String(doc.eventName || "").trim();
-  if (entityType === "visitor") {
+  if (entityType === "visitor" || entityType === "paidVisitor") {
     return (
       String(doc.memberName || "").trim() ||
       String(doc.registerId || "").trim()

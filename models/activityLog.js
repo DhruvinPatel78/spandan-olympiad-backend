@@ -31,6 +31,7 @@ const activityLogSchema = new mongoose.Schema({
       "accommodation",
       "event",
       "visitor",
+      "paidVisitor",
       "sportsConvenor",
       "travel",
       "travelLocation",
