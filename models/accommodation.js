@@ -6,6 +6,7 @@ const accommodationSchema = new mongoose.Schema(
     address: { type: String, required: true, trim: true },
     contactPersonName: { type: String, default: "", trim: true },
     contactPersonNumber: { type: String, default: "", trim: true },
+    mapLocation: { type: String, default: "", trim: true },
     active: { type: Boolean, default: true },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -27,7 +28,8 @@ accommodationSchema.index({
 accommodationSchema.set("toJSON", {
   virtuals: true,
   transform(_doc, ret) {
-    ret.id = ret._id;
+    // Populated refs can be transformed twice; keep the id from the first pass.
+    ret.id = ret._id ?? ret.id;
     delete ret._id;
     delete ret.__v;
     return ret;
