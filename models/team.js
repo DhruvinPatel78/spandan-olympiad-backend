@@ -29,7 +29,7 @@ const caretakerSchema = new mongoose.Schema(
       min: 1,
       default: 1,
     },
-    // Only used when the caretaker's gender differs from a male/female team.
+    hasAccommodation: { type: Boolean, default: false },
     accommodation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Accommodation",
@@ -40,10 +40,11 @@ const caretakerSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// Separate stay for a player whose gender differs from a male/female team.
+// Per-player stay. Players on the same team can be housed separately.
 const playerAccommodationSchema = new mongoose.Schema(
   {
     player: { type: mongoose.Schema.Types.ObjectId, ref: "Player", required: true },
+    hasAccommodation: { type: Boolean, default: false },
     accommodation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Accommodation",
@@ -117,13 +118,14 @@ const teamSchema = new mongoose.Schema(
       min: 0,
       default: 1,
     },
-    // Separate stay for a manager/coach whose gender differs from a male/female team.
+    managerHasAccommodation: { type: Boolean, default: false },
     managerAccommodation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Accommodation",
       default: null,
     },
     managerAccommodationNote: { type: String, default: "", trim: true },
+    coachHasAccommodation: { type: Boolean, default: false },
     coachAccommodation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Accommodation",
@@ -219,6 +221,153 @@ const TEAM_TRAVEL_FIELDS = [
   "departureTravelMode",
   "departureStation",
 ];
+
+/**
+ * Team stays used to be one accommodation for the whole team, with separate
+ * stays only for gender mismatches. Copy that team stay onto each person who
+ * does not already have their own, then clear the team-level location.
+ */
+Team.migrateAccommodationToPeople = async () => {
+  try {
+    const teams = await Team.collection
+      .find({
+        $or: [
+          { accommodation: { $ne: null } },
+          { accommodationNote: { $gt: "" } },
+          {
+            hasAccommodation: true,
+            managerHasAccommodation: { $ne: true },
+            coachHasAccommodation: { $ne: true },
+            "caretakers.hasAccommodation": { $ne: true },
+            "playerAccommodations.hasAccommodation": { $ne: true },
+            "caretakers.accommodation": null,
+            "playerAccommodations.accommodation": null,
+            managerAccommodation: null,
+            coachAccommodation: null,
+          },
+        ],
+      })
+      .toArray();
+
+    if (!teams.length) return;
+
+    const stayId = (value) => {
+      if (!value) return null;
+      return value;
+    };
+    const personStay = (has, accommodation, note, teamStay, teamNote, teamNeeds) => {
+      if (accommodation || has) {
+        return {
+          hasAccommodation: true,
+          accommodation: stayId(accommodation),
+          accommodationNote: String(note || "").trim(),
+        };
+      }
+      if (!teamNeeds) {
+        return { hasAccommodation: false, accommodation: null, accommodationNote: "" };
+      }
+      return {
+        hasAccommodation: true,
+        accommodation: stayId(teamStay),
+        accommodationNote: String(teamNote || "").trim(),
+      };
+    };
+
+    await Team.collection.bulkWrite(
+      teams.map((team) => {
+        const teamNeeds = Boolean(team.hasAccommodation) || Boolean(team.accommodation);
+        const teamStay = team.accommodation || null;
+        const teamNote = team.accommodationNote || "";
+        const managerNamed = String(team.managerName || team.contactPersonName || "").trim();
+        const coachNamed = String(team.coachName || "").trim();
+        const manager = managerNamed
+          ? personStay(
+              team.managerHasAccommodation,
+              team.managerAccommodation,
+              team.managerAccommodationNote,
+              teamStay,
+              teamNote,
+              teamNeeds,
+            )
+          : { hasAccommodation: false, accommodation: null, accommodationNote: "" };
+        const coach = coachNamed
+          ? personStay(
+              team.coachHasAccommodation,
+              team.coachAccommodation,
+              team.coachAccommodationNote,
+              teamStay,
+              teamNote,
+              teamNeeds,
+            )
+          : { hasAccommodation: false, accommodation: null, accommodationNote: "" };
+        const caretakers = (team.caretakers || []).map((caretaker) => ({
+          ...caretaker,
+          ...(String(caretaker?.name || "").trim()
+            ? personStay(
+                caretaker.hasAccommodation,
+                caretaker.accommodation,
+                caretaker.accommodationNote,
+                teamStay,
+                teamNote,
+                teamNeeds,
+              )
+            : {
+                hasAccommodation: false,
+                accommodation: null,
+                accommodationNote: "",
+              }),
+        }));
+        const existingPlayers = new Map(
+          (team.playerAccommodations || []).map((entry) => [String(entry.player), entry]),
+        );
+        const playerAccommodations = (team.players || [])
+          .map((playerId) => {
+            const saved = existingPlayers.get(String(playerId)) || {};
+            const stay = personStay(
+              saved.hasAccommodation,
+              saved.accommodation,
+              saved.accommodationNote,
+              teamStay,
+              teamNote,
+              teamNeeds,
+            );
+            return stay.hasAccommodation
+              ? { player: playerId, ...stay }
+              : null;
+          })
+          .filter(Boolean);
+        const hasAccommodation =
+          manager.hasAccommodation ||
+          coach.hasAccommodation ||
+          caretakers.some((item) => item.hasAccommodation) ||
+          playerAccommodations.length > 0;
+        return {
+          updateOne: {
+            filter: { _id: team._id },
+            update: {
+              $set: {
+                managerHasAccommodation: manager.hasAccommodation,
+                managerAccommodation: manager.accommodation,
+                managerAccommodationNote: manager.accommodationNote,
+                coachHasAccommodation: coach.hasAccommodation,
+                coachAccommodation: coach.accommodation,
+                coachAccommodationNote: coach.accommodationNote,
+                caretakers,
+                playerAccommodations,
+                hasAccommodation,
+                accommodation: null,
+                accommodationNote: "",
+              },
+            },
+          },
+        };
+      }),
+    );
+    console.log(`Moved team accommodation onto people for ${teams.length} team(s)`);
+  } catch (error) {
+    console.error("Team accommodation migration failed:", error.message);
+  }
+};
 
 Team.migrateRemoveTravelFields = async () => {
   try {

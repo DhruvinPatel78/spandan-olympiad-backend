@@ -1,11 +1,18 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const SportsConvenor = require("../models/sportsConvenor");
 const Player = require("../models/player");
+const Accommodation = require("../models/accommodation");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 const { designationList, uniqueTextValues } = require("../utils/designationQuery");
-const { isAdmin, isStaff } = require("../utils/roles");
+const {
+  isAdmin,
+  isStaff,
+  canManageAccommodation,
+  canViewAccommodations,
+} = require("../utils/roles");
 
 const router = express.Router();
 
@@ -96,6 +103,16 @@ const validateFields = (fields) => {
   return null;
 };
 
+const toObjectId = (value) => {
+  if (!value) return null;
+  if (typeof value === "object") {
+    const id = String(value.id || value._id || "").trim();
+    return mongoose.Types.ObjectId.isValid(id) ? id : null;
+  }
+  const id = String(value || "").trim();
+  return mongoose.Types.ObjectId.isValid(id) ? id : null;
+};
+
 const toPublic = (row) => {
   const data = typeof row?.toJSON === "function" ? row.toJSON() : { ...row };
   if (data._id) {
@@ -103,17 +120,68 @@ const toPublic = (row) => {
     delete data._id;
   }
   delete data.__v;
+  if (!data.id && row?._id) data.id = String(row._id);
   data.designation = data.designation || "";
   data.familyId = data.familyId || "";
   data.yskNo = data.yskNo || "";
+  data.hasAccommodation = Boolean(data.hasAccommodation);
+  data.accommodationNote = data.hasAccommodation
+    ? String(data.accommodationNote || "").trim()
+    : "";
+  if (
+    data.accommodation &&
+    typeof data.accommodation === "object" &&
+    (data.accommodation._id || data.accommodation.id)
+  ) {
+    data.accommodation = {
+      ...data.accommodation,
+      id: String(data.accommodation.id || data.accommodation._id),
+    };
+    delete data.accommodation._id;
+    delete data.accommodation.__v;
+  } else if (!data.hasAccommodation) {
+    data.accommodation = null;
+  }
   return data;
+};
+
+const populateMember = (query) =>
+  query.populate({
+    path: "accommodation",
+    select: "name address contactPersonName contactPersonNumber mapLocation active",
+  });
+
+const canReadMembers = (role) => isStaff(role) || canViewAccommodations(role);
+
+const resolveAccommodation = async (body, hasAccommodation) => {
+  if (!hasAccommodation) return { accommodation: null, accommodationNote: "" };
+  const accommodationId = toObjectId(body.accommodation);
+  const accommodationNote = String(body.accommodationNote || "").trim();
+  if (!accommodationId) return { accommodation: null, accommodationNote };
+  const accommodation = await Accommodation.findById(accommodationId);
+  if (!accommodation || accommodation.active === false) {
+    const error = new Error("Selected accommodation was not found.");
+    error.status = 400;
+    throw error;
+  }
+  return { accommodation: accommodationId, accommodationNote };
+};
+
+const readAccommodationRequest = (body = {}) => {
+  const accommodationId = toObjectId(body.accommodation);
+  const note = String(body.accommodationNote || "").trim();
+  const hasAccommodation =
+    body.hasAccommodation === undefined
+      ? Boolean(accommodationId)
+      : body.hasAccommodation === true || body.hasAccommodation === "true";
+  return { hasAccommodation, accommodationId, note };
 };
 
 router.use(verifyToken());
 
 router.get("/designations", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
+  if (!canReadMembers(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -127,7 +195,7 @@ router.get("/designations", async (req, res) => {
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!isStaff(req.user.role)) {
+  if (!canReadMembers(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -136,7 +204,9 @@ router.get("/list", async (req, res) => {
     const skip = (page - 1) * limit;
     const filter = {};
     applyIdsFilter(filter, req.query.ids);
-    const regions = queryList(req.query.region).map((item) => item.toUpperCase());
+    const regions = queryList(req.query.region)
+      .map((item) => item.toUpperCase())
+      .filter((item) => SportsConvenor.REGION_CODES.includes(item));
     if (regions.length) filter.region = { $in: regions };
     const designations = designationList(req.query.designation);
     if (designations.length) {
@@ -146,6 +216,11 @@ router.get("/list", async (req, res) => {
         ),
       };
     }
+    const accommodationId = toObjectId(req.query.accommodation);
+    if (accommodationId) filter.accommodation = accommodationId;
+    const needsAccommodation = String(req.query.hasAccommodation || "").toLowerCase();
+    if (needsAccommodation === "yes") filter.hasAccommodation = true;
+    if (needsAccommodation === "no") filter.hasAccommodation = { $ne: true };
     if (req.query.q) {
       const raw = String(req.query.q).trim();
       const q = new RegExp(escapeRegex(raw), "i");
@@ -167,11 +242,9 @@ router.get("/list", async (req, res) => {
       Object.keys(filter).length
         ? SportsConvenor.countDocuments(filter)
         : SportsConvenor.estimatedDocumentCount(),
-      SportsConvenor.find(filter)
-        .sort({ region: 1, name: 1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+      populateMember(
+        SportsConvenor.find(filter).sort({ region: 1, name: 1 }).skip(skip).limit(limit),
+      ).lean(),
     ]);
     return res.status(200).json({
       total,
@@ -196,22 +269,32 @@ router.post("/add", async (req, res) => {
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
+    const hasAccommodation =
+      req.body?.hasAccommodation === true || req.body?.hasAccommodation === "true";
+    const assignment = await resolveAccommodation(req.body, hasAccommodation);
     const created = await SportsConvenor.create({
       ...fields,
+      hasAccommodation,
+      accommodation: assignment.accommodation,
+      accommodationNote: assignment.accommodationNote,
       createdBy: req.user.id,
     });
+    const populated = await populateMember(SportsConvenor.findById(created._id));
     await recordActivity({
       req,
       action: "create",
       entityType: "sportsConvenor",
-      entity: created,
-      next: created,
+      entity: populated,
+      next: populated,
     });
     return res.status(201).json({
       message: "Member created.",
-      data: toPublic(created),
+      data: toPublic(populated),
     });
   } catch (error) {
+    if (error?.status === 400) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("sports convenor add failed", error);
     return res.status(500).json({ message: "Could not create member." });
   }
@@ -248,22 +331,156 @@ router.patch("/update/:id", async (req, res) => {
       return res.status(400).json({ message: invalid });
     }
     Object.assign(row, fields);
+    if (
+      has("hasAccommodation") ||
+      has("accommodation") ||
+      has("accommodationNote")
+    ) {
+      const hasAccommodation = has("hasAccommodation")
+        ? req.body.hasAccommodation === true || req.body.hasAccommodation === "true"
+        : Boolean(row.hasAccommodation);
+      const assignment = await resolveAccommodation(
+        {
+          accommodation: has("accommodation") ? req.body.accommodation : row.accommodation,
+          accommodationNote: has("accommodationNote")
+            ? req.body.accommodationNote
+            : row.accommodationNote,
+        },
+        hasAccommodation,
+      );
+      row.hasAccommodation = hasAccommodation;
+      row.accommodation = assignment.accommodation;
+      row.accommodationNote = assignment.accommodationNote;
+    }
     await row.save();
+    const populated = await populateMember(SportsConvenor.findById(row._id));
     await recordActivity({
       req,
       action: "update",
       entityType: "sportsConvenor",
       previous,
-      next: row,
-      entity: row,
+      next: populated,
+      entity: populated,
     });
     return res.status(200).json({
       message: "Member updated.",
-      data: toPublic(row),
+      data: toPublic(populated),
     });
   } catch (error) {
+    if (error?.status === 400) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("sports convenor update failed", error);
     return res.status(500).json({ message: "Could not update member." });
+  }
+});
+
+const applyMemberAccommodation = async (row, { hasAccommodation, accommodationId, note }) => {
+  const previous = row.toObject();
+  if (!hasAccommodation) {
+    row.hasAccommodation = false;
+    row.accommodation = null;
+    row.accommodationNote = "";
+  } else {
+    row.hasAccommodation = true;
+    row.accommodation = accommodationId || null;
+    row.accommodationNote = note;
+  }
+  await row.save();
+  const populated = await populateMember(SportsConvenor.findById(row._id));
+  return { previous, populated };
+};
+
+router.patch("/accommodation/bulk", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    if (!ids.length) {
+      return res.status(400).json({ message: "ids array is required." });
+    }
+    const { hasAccommodation, accommodationId, note } = readAccommodationRequest(req.body);
+    if (hasAccommodation && accommodationId) {
+      const accommodation = await Accommodation.findById(accommodationId);
+      if (!accommodation || accommodation.active === false) {
+        return res.status(400).json({ message: "Selected accommodation was not found." });
+      }
+    }
+    const rows = await SportsConvenor.find({ _id: { $in: ids } });
+    const updated = [];
+    for (const row of rows) {
+      const { previous, populated } = await applyMemberAccommodation(row, {
+        hasAccommodation,
+        accommodationId,
+        note: hasAccommodation ? note : "",
+      });
+      await recordActivity({
+        req,
+        action: "update",
+        entityType: "sportsConvenor",
+        previous,
+        next: populated,
+        entity: populated,
+      });
+      updated.push(toPublic(populated));
+    }
+    return res.status(200).json({
+      message: !hasAccommodation
+        ? "Accommodation removed."
+        : accommodationId
+          ? "Accommodation assigned."
+          : "Accommodation location and note reset.",
+      data: updated,
+    });
+  } catch (error) {
+    console.error("member bulk accommodation failed", error);
+    return res.status(500).json({ message: "Could not update accommodation." });
+  }
+});
+
+router.patch("/accommodation/:id", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!canManageAccommodation(req.user.role)) {
+    return res.status(403).json({ message: "Staff access required." });
+  }
+  try {
+    const row = await SportsConvenor.findById(req.params.id);
+    if (!row) {
+      return res.status(404).json({ message: "Member not found." });
+    }
+    const { hasAccommodation, accommodationId, note } = readAccommodationRequest(req.body);
+    if (hasAccommodation && accommodationId) {
+      const accommodation = await Accommodation.findById(accommodationId);
+      if (!accommodation || accommodation.active === false) {
+        return res.status(400).json({ message: "Selected accommodation was not found." });
+      }
+    }
+    const { previous, populated } = await applyMemberAccommodation(row, {
+      hasAccommodation,
+      accommodationId,
+      note: hasAccommodation ? note : "",
+    });
+    await recordActivity({
+      req,
+      action: "update",
+      entityType: "sportsConvenor",
+      previous,
+      next: populated,
+      entity: populated,
+    });
+    return res.status(200).json({
+      message: !hasAccommodation
+        ? "Accommodation removed."
+        : accommodationId
+          ? "Accommodation assigned."
+          : "Accommodation location and note reset.",
+      data: toPublic(populated),
+    });
+  } catch (error) {
+    console.error("member accommodation failed", error);
+    return res.status(500).json({ message: "Could not update accommodation." });
   }
 });
 
