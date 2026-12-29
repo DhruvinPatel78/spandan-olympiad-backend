@@ -194,6 +194,7 @@ const TSHIRT_FIELD_LABELS = {
   region: "Region",
   sponsorTshirts: "Sponsor T-shirt info",
   extraTshirts: "Extra T-shirt info",
+  remarks: "Remarks",
 };
 
 const fieldLabel = (field, entityType) =>
@@ -464,7 +465,13 @@ const buildSummary = ({
   const actor = actorName ? `${actorName} (${actorId})` : actorId;
   const target = entityLabel || entityId || "record";
   const when = formatDateTime(createdAt);
-  if (action === "create") return `${actor} added new ${target} ${entityType}.`;
+  const typeLabel =
+    entityType === "visitor"
+      ? "karykarta"
+      : entityType === "paidVisitor"
+        ? "paid karykarta"
+        : entityType;
+  if (action === "create") return `${actor} added new ${target} ${typeLabel}.`;
   if (action === "delete") return `${actor} deleted ${target} at ${when}.`;
   return `${actor} updated ${target} at ${when}.`;
 };
