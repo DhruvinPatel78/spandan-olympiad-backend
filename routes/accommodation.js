@@ -10,7 +10,7 @@ const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
 const {
   isAdmin,
-  canManageAccommodation,
+  canViewAccommodations,
   canAccessVisitors,
 } = require("../utils/roles");
 
@@ -140,7 +140,7 @@ router.use(verifyToken());
 
 router.get("/list", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewAccommodations(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   try {
@@ -198,7 +198,7 @@ router.get("/list", async (req, res) => {
 
 router.get("/others/:id", async (req, res) => {
   if (errorCheck(req, res)) return;
-  if (!canManageAccommodation(req.user.role)) {
+  if (!canViewAccommodations(req.user.role)) {
     return res.status(403).json({ message: "Staff access required." });
   }
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
