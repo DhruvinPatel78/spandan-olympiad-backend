@@ -51,6 +51,7 @@ mongoose
     await require("./models/visitor").migrateBooleanAccommodation();
     await require("./models/team").migrateContactPersonToManager();
     await require("./models/team").migrateRemoveTravelFields();
+    await require("./models/team").migrateAccommodationToPeople();
   })
   .catch((err) => console.error("MongoDB connection failed:", err.message));
 

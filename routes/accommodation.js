@@ -5,6 +5,12 @@ const Team = require("../models/team");
 const Player = require("../models/player");
 const Visitor = require("../models/visitor");
 const PaidVisitor = require("../models/paidVisitor");
+const SportsConvenor = require("../models/sportsConvenor");
+const {
+  listTeamPeople,
+  accommodationMatch,
+  clearAccommodationIds,
+} = require("../utils/teamStay");
 const { verifyToken, errorCheck } = require("../utils/auth");
 const { applyIdsFilter } = require("../utils/idsFilter");
 const { recordActivity, recordActivityMany } = require("../utils/activityLog");
@@ -25,42 +31,26 @@ const countsByAccommodation = async (Model, ids = [], match = {}) => {
   );
 };
 
-// People staying apart from their team: gender-mismatched manager, coach,
-// caretakers, and players.
-const separateStayCounts = async (ids = [], teamMatch = {}) => {
-  if (!ids.length) return new Map();
-  const rows = await Team.aggregate([
-    ...(Object.keys(teamMatch).length ? [{ $match: teamMatch }] : []),
-    {
-      $project: {
-        stays: {
-          $concatArrays: [
-            ["$managerAccommodation", "$coachAccommodation"],
-            {
-              $map: {
-                input: { $ifNull: ["$caretakers", []] },
-                as: "row",
-                in: "$$row.accommodation",
-              },
-            },
-            {
-              $map: {
-                input: { $ifNull: ["$playerAccommodations", []] },
-                as: "row",
-                in: "$$row.accommodation",
-              },
-            },
-          ],
-        },
-      },
-    },
-    { $unwind: "$stays" },
-    { $match: { stays: { $in: ids } } },
-    { $group: { _id: "$stays", count: { $sum: 1 } } },
-  ]);
-  return new Map(
-    rows.map((row) => [String(row._id), Number(row.count) || 0]),
-  );
+// Players and team members (manager, coach, caretaker) assigned to each accommodation.
+const teamPeopleCounts = async (ids = [], teamMatch = {}) => {
+  const players = new Map();
+  const members = new Map();
+  if (!ids.length) return { players, members };
+  const wanted = new Set(ids.map((id) => String(id)));
+  const teams = await Team.find(teamMatch)
+    .select(
+      "players managerName contactPersonName managerHasAccommodation managerAccommodation coachName coachHasAccommodation coachAccommodation caretakers playerAccommodations",
+    )
+    .lean();
+  teams.forEach((team) => {
+    listTeamPeople(team).forEach((person) => {
+      const stayId = person.accommodation ? String(person.accommodation) : "";
+      if (!stayId || !wanted.has(stayId)) return;
+      const bucket = person.kind === "player" ? players : members;
+      bucket.set(stayId, (bucket.get(stayId) || 0) + 1);
+    });
+  });
+  return { players, members };
 };
 
 const router = express.Router();
@@ -168,9 +158,16 @@ router.get("/list", async (req, res) => {
       .map((row) => row._id)
       .filter((id) => mongoose.Types.ObjectId.isValid(id));
     const region = regionMatches(queryList(req.query.region));
-    const [teamCounts, otherCounts, visitorCounts] = await Promise.all([
-      countsByAccommodation(Team, accommodationIds, region.team),
-      separateStayCounts(accommodationIds, region.team),
+    const memberRegion = queryList(req.query.region)
+      .map((value) => String(value).trim().toUpperCase())
+      .filter((value) => SportsConvenor.REGION_CODES.includes(value));
+    const [teamCounts, convenorCounts, visitorCounts] = await Promise.all([
+      teamPeopleCounts(accommodationIds, region.team),
+      countsByAccommodation(
+        SportsConvenor,
+        accommodationIds,
+        memberRegion.length ? { region: { $in: memberRegion } } : {},
+      ),
       countsByAccommodation(Visitor, accommodationIds, region.visitor),
     ]);
     return res.status(200).json({
@@ -179,11 +176,17 @@ router.get("/list", async (req, res) => {
       totalPages: Math.ceil(total / limit) || 1,
       data: data.map((row) => {
         const id = String(row._id);
+        const playerCount = teamCounts.players.get(id) || 0;
+        const memberCount = teamCounts.members.get(id) || 0;
+        const convenorCount = convenorCounts.get(id) || 0;
         return {
           ...row,
           id,
-          teamCount: teamCounts.get(id) || 0,
-          otherCount: otherCounts.get(id) || 0,
+          playerCount,
+          memberCount,
+          convenorCount,
+          teamCount: playerCount + memberCount,
+          otherCount: convenorCount,
           visitorCount: visitorCounts.get(id) || 0,
           _id: undefined,
           __v: undefined,
@@ -208,24 +211,14 @@ router.get("/others/:id", async (req, res) => {
     const id = new mongoose.Types.ObjectId(req.params.id);
     const teams = await Team.find({
       ...regionMatches(queryList(req.query.region)).team,
-      $or: [
-        { managerAccommodation: id },
-        { coachAccommodation: id },
-        { "caretakers.accommodation": id },
-        { "playerAccommodations.accommodation": id },
-      ],
+      ...accommodationMatch(id),
     })
       .select(
-        "teamName region hasAccommodation accommodation accommodationNote managerName managerNumber managerGender managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachAccommodation coachAccommodationNote caretakers playerAccommodations",
+        "teamName region players managerName contactPersonName managerNumber contactPersonNumber managerGender managerHasAccommodation managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachHasAccommodation coachAccommodation coachAccommodationNote caretakers playerAccommodations",
       )
       .sort({ teamName: 1 })
       .lean();
-    const same = (value) => value && String(value) === String(id);
-    const playerIds = teams.flatMap((team) =>
-      (team.playerAccommodations || [])
-        .filter((entry) => same(entry?.accommodation))
-        .map((entry) => entry.player),
-    );
+    const playerIds = teams.flatMap((team) => team.players || []);
     const players = playerIds.length
       ? await Player.find({ _id: { $in: playerIds } })
           .select("firstName lastName mobile gender")
@@ -236,56 +229,28 @@ router.get("/others/:id", async (req, res) => {
     );
     const data = [];
     teams.forEach((team) => {
-      const base = {
-        teamId: String(team._id),
-        teamName: team.teamName || "",
-        region: team.region || "",
-        teamHasAccommodation: Boolean(team.hasAccommodation),
-        teamAccommodation: team.accommodation ? String(team.accommodation) : "",
-        teamAccommodationNote: team.accommodationNote || "",
-        accommodation: String(id),
-      };
-      ["manager", "coach"].forEach((role) => {
-        if (!same(team[`${role}Accommodation`])) return;
+      listTeamPeople(team, playersById).forEach((person) => {
+        if (String(person.accommodation || "") !== String(id)) return;
         data.push({
-          ...base,
-          id: `${base.teamId}:${role}`,
-          role,
-          name: team[`${role}Name`] || "",
-          number: team[`${role}Number`] || "",
-          gender: team[`${role}Gender`] || "",
-          accommodationNote: team[`${role}AccommodationNote`] || "",
-        });
-      });
-      (team.caretakers || []).forEach((caretaker, index) => {
-        if (!same(caretaker?.accommodation)) return;
-        data.push({
-          ...base,
-          id: `${base.teamId}:caretaker:${index}`,
-          index,
-          role: "caretaker",
-          name: caretaker.name || "",
-          number: caretaker.number || "",
-          gender: caretaker.gender || "",
-          accommodationNote: caretaker.accommodationNote || "",
-        });
-      });
-      (team.playerAccommodations || []).forEach((entry) => {
-        if (!same(entry?.accommodation)) return;
-        const playerId = String(entry.player || "");
-        const player = playersById.get(playerId);
-        data.push({
-          ...base,
-          id: `${base.teamId}:player:${playerId}`,
-          playerId,
-          role: "player",
-          name: [player?.firstName, player?.lastName]
-            .map((part) => String(part || "").trim())
-            .filter(Boolean)
-            .join(" "),
-          number: player?.mobile || "",
-          gender: player?.gender || "",
-          accommodationNote: entry.accommodationNote || "",
+          id: `${String(team._id)}:${person.kind}${
+            person.kind === "player"
+              ? `:${person.playerId}`
+              : person.kind === "caretaker"
+                ? `:${person.index}`
+                : ""
+          }`,
+          teamId: String(team._id),
+          teamName: team.teamName || "",
+          region: team.region || "",
+          role: person.role,
+          kind: person.kind,
+          index: person.index,
+          playerId: person.playerId || "",
+          name: person.name || "",
+          number: person.number || "",
+          gender: person.gender || "",
+          accommodation: String(id),
+          accommodationNote: person.accommodationNote || "",
         });
       });
     });
@@ -429,7 +394,14 @@ router.delete("/delete", async (req, res) => {
     }
     const rows = await Accommodation.find({ _id: { $in: ids } });
     const result = await Accommodation.deleteMany({ _id: { $in: ids } });
-    await Team.updateMany(
+    const affectedTeams = await Team.find({
+      $or: ids.flatMap((stayId) => accommodationMatch(stayId).$or),
+    });
+    for (const team of affectedTeams) {
+      clearAccommodationIds(team, ids);
+      await team.save();
+    }
+    await SportsConvenor.updateMany(
       { accommodation: { $in: ids } },
       {
         $set: {

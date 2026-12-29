@@ -51,6 +51,13 @@ const sportsConvenorSchema = new mongoose.Schema(
       type: Number,
       default: null,
     },
+    hasAccommodation: { type: Boolean, default: false },
+    accommodation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Accommodation",
+      default: null,
+    },
+    accommodationNote: { type: String, default: "", trim: true },
     active: { type: Boolean, default: true },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -66,6 +73,8 @@ sportsConvenorSchema.index({ region: 1 });
 sportsConvenorSchema.index({ familyId: 1 });
 sportsConvenorSchema.index({ yskNo: 1 });
 sportsConvenorSchema.index({ createdAt: -1 });
+sportsConvenorSchema.index({ accommodation: 1 });
+sportsConvenorSchema.index({ hasAccommodation: 1 });
 
 sportsConvenorSchema.set("toJSON", {
   virtuals: true,
