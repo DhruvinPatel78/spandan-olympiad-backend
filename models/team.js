@@ -81,8 +81,8 @@ const teamSchema = new mongoose.Schema(
     council: { type: String, required: true, trim: true },
     captain: { type: String, required: true, trim: true },
     viceCaptain: { type: String, default: "", trim: true },
-    contactPersonName: { type: String, required: true, trim: true },
-    contactPersonNumber: { type: String, required: true, trim: true },
+    contactPersonName: { type: String, default: "", trim: true },
+    contactPersonNumber: { type: String, default: "", trim: true },
     managerName: { type: String, default: "", trim: true },
     managerNumber: { type: String, default: "", trim: true },
     managerGender: {
@@ -97,7 +97,7 @@ const teamSchema = new mongoose.Schema(
     },
     managerTShirtQuantity: {
       type: Number,
-      min: 1,
+      min: 0,
       default: 1,
     },
     coachName: { type: String, default: "", trim: true },
@@ -109,12 +109,12 @@ const teamSchema = new mongoose.Schema(
     },
     coachTShirtSize: {
       type: String,
-      enum: Player.T_SHIRT_SIZES,
+      enum: [...Player.T_SHIRT_SIZES, ""],
       default: "M",
     },
     coachTShirtQuantity: {
       type: Number,
-      min: 1,
+      min: 0,
       default: 1,
     },
     // Separate stay for a manager/coach whose gender differs from a male/female team.

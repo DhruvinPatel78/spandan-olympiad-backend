@@ -351,11 +351,13 @@ const withFreshFileUrls = (team) => {
       data[`${role}Gender`],
     );
   });
-  data.coachTShirtSize = String(data.coachTShirtSize || "M").trim() || "M";
-  data.coachTShirtQuantity = Math.max(
-    1,
-    Math.floor(Number(data.coachTShirtQuantity) || 1),
-  );
+  data.coachTShirtSize =
+    data.coachTShirtSize !== undefined && data.coachTShirtSize !== null
+      ? String(data.coachTShirtSize).trim()
+      : "M";
+  data.coachTShirtQuantity = Number.isFinite(Number(data.coachTShirtQuantity))
+    ? Math.max(0, Math.floor(Number(data.coachTShirtQuantity)))
+    : 1;
   data.caretakers = normalizeCaretakers(data.caretakers).map((item) => ({
     ...item,
     accommodation: publicCaretakerAccommodation(item.accommodation),
@@ -454,15 +456,18 @@ const pickBaseTeamFields = (body = {}) => ({
   managerTShirtSize: String(body.managerTShirtSize || "").trim().toUpperCase(),
   managerTShirtQuantity: (() => {
     const rawCount = Number(body.managerTShirtQuantity);
-    return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
+    return Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 1;
   })(),
   coachName: capitalName(body.coachName || ""),
   coachNumber: String(body.coachNumber || "").trim(),
   coachGender: normalizeCaretakerGender(body.coachGender),
-  coachTShirtSize: String(body.coachTShirtSize || "M").trim().toUpperCase(),
+  coachTShirtSize:
+    body.coachTShirtSize !== undefined && body.coachTShirtSize !== null
+      ? String(body.coachTShirtSize).trim().toUpperCase()
+      : "M",
   coachTShirtQuantity: (() => {
     const rawCount = Number(body.coachTShirtQuantity);
-    return Number.isFinite(rawCount) && rawCount >= 1 ? Math.floor(rawCount) : 1;
+    return Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 1;
   })(),
   caretakers: normalizeCaretakers(body.caretakers),
   players: normalizePlayers(body),
@@ -482,9 +487,7 @@ const validateTeam = async (fields) => {
     !fields.sport ||
     !fields.region ||
     !fields.council ||
-    !fields.captain ||
-    !fields.contactPersonName ||
-    !fields.contactPersonNumber
+    !fields.captain
   ) {
     return "All required team fields must be provided.";
   }
@@ -495,7 +498,10 @@ const validateTeam = async (fields) => {
   if (!sport || sport.active === false) {
     return "Selected sport was not found.";
   }
-  if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)) {
+  if (
+    fields.contactPersonNumber &&
+    !/^(\+\d{1,3}[- ]?)?\d{10}$/.test(fields.contactPersonNumber)
+  ) {
     return "Enter a valid manager number.";
   }
   if (
@@ -507,10 +513,10 @@ const validateTeam = async (fields) => {
   if (
     fields.managerTShirtSize &&
     (!Number.isFinite(fields.managerTShirtQuantity) ||
-      fields.managerTShirtQuantity < 1 ||
+      fields.managerTShirtQuantity < 0 ||
       !Number.isInteger(fields.managerTShirtQuantity))
   ) {
-    return "Manager t-shirt quantity must be at least 1.";
+    return "Manager t-shirt quantity must be 0 or more.";
   }
   if (
     fields.coachNumber &&
@@ -526,10 +532,10 @@ const validateTeam = async (fields) => {
   }
   if (
     !Number.isFinite(fields.coachTShirtQuantity) ||
-    fields.coachTShirtQuantity < 1 ||
+    fields.coachTShirtQuantity < 0 ||
     !Number.isInteger(fields.coachTShirtQuantity)
   ) {
-    return "Coach t-shirt quantity must be at least 1.";
+    return "Coach t-shirt quantity must be 0 or more.";
   }
   for (const caretaker of fields.caretakers || []) {
     if (
