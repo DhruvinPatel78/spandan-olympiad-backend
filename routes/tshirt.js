@@ -70,6 +70,7 @@ const pickFields = (body = {}) => ({
   region: String(body.region || "").trim().toUpperCase(),
   sponsorTshirts: normalizeTshirtEntries(body.sponsorTshirts),
   extraTshirts: normalizeTshirtEntries(body.extraTshirts),
+  remarks: String(body.remarks || "").trim(),
 });
 
 const validateTshirtEntries = (entries, label) => {
@@ -109,6 +110,7 @@ const toPublic = (row) => {
   delete data.__v;
   data.sponsorTshirts = normalizeTshirtEntries(data.sponsorTshirts);
   data.extraTshirts = normalizeTshirtEntries(data.extraTshirts);
+  data.remarks = String(data.remarks || "").trim();
   return data;
 };
 
@@ -139,6 +141,7 @@ router.get("/list", async (req, res) => {
         { region: q },
         { "sponsorTshirts.tShirtSize": q },
         { "extraTshirts.tShirtSize": q },
+        { remarks: q },
         ...(matchedRegions.length ? [{ region: { $in: matchedRegions } }] : []),
       ];
     }
@@ -212,6 +215,7 @@ router.patch("/update/:id", async (req, res) => {
       extraTshirts: has("extraTshirts")
         ? req.body.extraTshirts
         : row.extraTshirts,
+      remarks: has("remarks") ? req.body.remarks : row.remarks,
     });
     const invalid = validateFields(fields);
     if (invalid) {

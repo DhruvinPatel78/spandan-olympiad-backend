@@ -266,7 +266,7 @@ router.get("/travel-modes", async (req, res) => {
       .sort((a, b) => a.localeCompare(b));
     return res.status(200).json({ data });
   } catch (error) {
-    console.error("visitor travel modes failed", error);
+    console.error("karykarta travel modes failed", error);
     return res.status(500).json({ message: "Could not load travel modes." });
   }
 });
@@ -291,7 +291,7 @@ router.get("/stations", async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("visitor stations failed", error);
+    console.error("karykarta stations failed", error);
     return res.status(500).json({ message: "Could not load stations." });
   }
 });
@@ -308,7 +308,7 @@ router.get("/designations", async (req, res) => {
     const raw = await Visitor.distinct("membersDesignation", scope);
     return res.status(200).json({ data: uniqueTextValues(raw) });
   } catch (error) {
-    console.error("visitor designations failed", error);
+    console.error("karykarta designations failed", error);
     return res.status(500).json({ message: "Could not load designations." });
   }
 });
@@ -501,8 +501,8 @@ router.get("/list", async (req, res) => {
       data: data.map(toPlainVisitor),
     });
   } catch (error) {
-    console.error("visitor list failed", error);
-    return res.status(500).json({ message: "Could not load visitors." });
+    console.error("karykarta list failed", error);
+    return res.status(500).json({ message: "Could not load karykartas." });
   }
 });
 
@@ -577,7 +577,7 @@ router.get("/next-register-id", async (req, res) => {
     const registerId = await getNextManualRegisterId();
     return res.status(200).json({ registerId });
   } catch (error) {
-    console.error("visitor next-register-id failed", error);
+    console.error("karykarta next-register-id failed", error);
     return res
       .status(500)
       .json({ message: "Could not allocate register id." });
@@ -604,7 +604,7 @@ router.post("/add", async (req, res) => {
     ) {
       return res
         .status(403)
-        .json({ message: "Samaj users cannot add Yuvasangh visitors." });
+        .json({ message: "Samaj users cannot add Yuvasangh karykartas." });
     }
 
     const otherNames = parseOtherMemberNames(body);
@@ -659,10 +659,10 @@ router.post("/add", async (req, res) => {
 
     return res.status(201).json({
       message: otherNames.length
-        ? `Visitor created with ${otherNames.length} other member${
+        ? `Karykarta created with ${otherNames.length} other member${
             otherNames.length === 1 ? "" : "s"
           }.`
-        : "Visitor created.",
+        : "Karykarta created.",
       data: toPlainVisitor(populatedParent),
       related: populatedChildren.map(toPlainVisitor),
     });
@@ -675,8 +675,8 @@ router.post("/add", async (req, res) => {
         message: "Register Id already exists. Please try again.",
       });
     }
-    console.error("visitor add failed", error);
-    return res.status(500).json({ message: "Could not create visitor." });
+    console.error("karykarta add failed", error);
+    return res.status(500).json({ message: "Could not create karykarta." });
   }
 });
 
@@ -689,7 +689,7 @@ router.post("/bulk-import", async (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.visitors) ? req.body.visitors : [];
     if (!incoming.length) {
-      return res.status(400).json({ message: "No visitor rows to import." });
+      return res.status(400).json({ message: "No karykarta rows to import." });
     }
     const memberType = normalizeMemberType(req.body?.memberType);
     if (!memberType) {
@@ -760,13 +760,13 @@ router.post("/bulk-import", async (req, res) => {
       data: inserted.map(toPlainVisitor),
     });
   } catch (error) {
-    console.error("visitor bulk-import failed", error);
+    console.error("karykarta bulk-import failed", error);
     if (error?.code === 11000) {
       return res.status(409).json({
         message: "Some register IDs already exist. Re-try after refreshing.",
       });
     }
-    return res.status(500).json({ message: "Could not import visitors." });
+    return res.status(500).json({ message: "Could not import karykartas." });
   }
 });
 
@@ -783,14 +783,14 @@ router.patch("/picked-up/:id", async (req, res) => {
   try {
     const row = await Visitor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Visitor not found." });
+      return res.status(404).json({ message: "Karykarta not found." });
     }
     const nextPickedUp = Boolean(req.body.pickedUp);
     if (Boolean(row.arrivalPickedUp) === nextPickedUp) {
       return res.status(200).json({
         message: nextPickedUp
-          ? "Visitor already marked as picked up."
-          : "Visitor is not picked up.",
+          ? "Karykarta already marked as picked up."
+          : "Karykarta is not picked up.",
         data: toPlainVisitor(await populateVisitor(Visitor.findById(row._id))),
       });
     }
@@ -808,12 +808,12 @@ router.patch("/picked-up/:id", async (req, res) => {
     });
     return res.status(200).json({
       message: nextPickedUp
-        ? "Visitor marked as picked up."
+        ? "Karykarta marked as picked up."
         : "Picked up reset.",
       data: toPlainVisitor(populated),
     });
   } catch (error) {
-    console.error("visitor picked up failed", error);
+    console.error("karykarta picked up failed", error);
     return res.status(500).json({
       message: "Could not update picked up status.",
     });
@@ -828,7 +828,7 @@ router.patch("/update/:id", async (req, res) => {
   try {
     const row = await Visitor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Visitor not found." });
+      return res.status(404).json({ message: "Karykarta not found." });
     }
     const previous = row.toObject();
     const body = req.body || {};
@@ -914,7 +914,7 @@ router.patch("/update/:id", async (req, res) => {
       entity: populated,
     });
     return res.status(200).json({
-      message: "Visitor updated.",
+      message: "Karykarta updated.",
       data: toPlainVisitor(populated),
     });
   } catch (error) {
@@ -926,8 +926,8 @@ router.patch("/update/:id", async (req, res) => {
         .status(409)
         .json({ message: "Register Id already exists." });
     }
-    console.error("visitor update failed", error);
-    return res.status(500).json({ message: "Could not update visitor." });
+    console.error("karykarta update failed", error);
+    return res.status(500).json({ message: "Could not update karykarta." });
   }
 });
 
@@ -986,7 +986,7 @@ router.patch("/accommodation/bulk", async (req, res) => {
 
     const rows = await Visitor.find({ _id: { $in: ids } });
     if (!rows.length) {
-      return res.status(404).json({ message: "Visitors not found." });
+      return res.status(404).json({ message: "Karykartas not found." });
     }
 
     const updated = [];
@@ -1009,21 +1009,21 @@ router.patch("/accommodation/bulk", async (req, res) => {
 
     return res.status(200).json({
       message: !hasAccommodation
-        ? `Accommodation removed from ${updated.length} visitor${
+        ? `Accommodation removed from ${updated.length} karykarta${
             updated.length === 1 ? "" : "s"
           }.`
         : accommodationId
-          ? `Accommodation assigned to ${updated.length} visitor${
+          ? `Accommodation assigned to ${updated.length} karykarta${
               updated.length === 1 ? "" : "s"
             }.`
-          : `Accommodation location and note reset for ${updated.length} visitor${
+          : `Accommodation location and note reset for ${updated.length} karykarta${
               updated.length === 1 ? "" : "s"
             }.`,
       data: updated,
       updatedCount: updated.length,
     });
   } catch (error) {
-    console.error("visitor bulk accommodation failed", error);
+    console.error("karykarta bulk accommodation failed", error);
     return res.status(500).json({ message: "Could not update accommodation." });
   }
 });
@@ -1049,7 +1049,7 @@ router.patch("/check-in/bulk", async (req, res) => {
 
     const rows = await Visitor.find({ _id: { $in: ids } });
     if (!rows.length) {
-      return res.status(404).json({ message: "Visitors not found." });
+      return res.status(404).json({ message: "Karykartas not found." });
     }
 
     const updated = [];
@@ -1081,8 +1081,8 @@ router.patch("/check-in/bulk", async (req, res) => {
 
     return res.status(200).json({
       message: checkedIn
-        ? `Checked in ${updated.length} visitor${updated.length === 1 ? "" : "s"}.`
-        : `Removed check-in for ${updated.length} visitor${
+        ? `Checked in ${updated.length} karykarta${updated.length === 1 ? "" : "s"}.`
+        : `Removed check-in for ${updated.length} karykarta${
             updated.length === 1 ? "" : "s"
           }.`,
       data: updated,
@@ -1092,7 +1092,7 @@ router.patch("/check-in/bulk", async (req, res) => {
     if (error?.status === 400) {
       return res.status(400).json({ message: error.message });
     }
-    console.error("visitor bulk check-in failed", error);
+    console.error("karykarta bulk check-in failed", error);
     return res.status(500).json({ message: "Could not update check-in." });
   }
 });
@@ -1105,7 +1105,7 @@ router.patch("/check-in/:id", async (req, res) => {
   try {
     const row = await Visitor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Visitor not found." });
+      return res.status(404).json({ message: "Karykarta not found." });
     }
 
     const checkedIn =
@@ -1127,8 +1127,8 @@ router.patch("/check-in/:id", async (req, res) => {
       const populated = await populateVisitor(Visitor.findById(row._id));
       return res.status(200).json({
         message: checkedIn
-          ? "Visitor already checked in."
-          : "Visitor is not checked in.",
+          ? "Karykarta already checked in."
+          : "Karykarta is not checked in.",
         data: toPlainVisitor(populated),
       });
     }
@@ -1147,14 +1147,14 @@ router.patch("/check-in/:id", async (req, res) => {
       entity: populated,
     });
     return res.status(200).json({
-      message: checkedIn ? "Visitor checked in." : "Visitor check-in removed.",
+      message: checkedIn ? "Karykarta checked in." : "Karykarta check-in removed.",
       data: toPlainVisitor(populated),
     });
   } catch (error) {
     if (error?.status === 400) {
       return res.status(400).json({ message: error.message });
     }
-    console.error("visitor check-in failed", error);
+    console.error("karykarta check-in failed", error);
     return res.status(500).json({ message: "Could not update check-in." });
   }
 });
@@ -1167,7 +1167,7 @@ router.patch("/accommodation/:id", async (req, res) => {
   try {
     const row = await Visitor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Visitor not found." });
+      return res.status(404).json({ message: "Karykarta not found." });
     }
 
     const { hasAccommodation, accommodationId, note } = readAccommodationRequest(
@@ -1205,7 +1205,7 @@ router.patch("/accommodation/:id", async (req, res) => {
       data: toPlainVisitor(populated),
     });
   } catch (error) {
-    console.error("visitor accommodation failed", error);
+    console.error("karykarta accommodation failed", error);
     return res.status(500).json({ message: "Could not update accommodation." });
   }
 });
@@ -1224,12 +1224,12 @@ router.delete("/delete", async (req, res) => {
     const result = await Visitor.deleteMany({ _id: { $in: ids } });
     await recordActivityMany(req, "delete", "visitor", rows);
     return res.status(200).json({
-      message: "Visitors deleted.",
+      message: "Karykartas deleted.",
       deletedCount: result.deletedCount,
     });
   } catch (error) {
-    console.error("visitor delete failed", error);
-    return res.status(500).json({ message: "Could not delete visitors." });
+    console.error("karykarta delete failed", error);
+    return res.status(500).json({ message: "Could not delete karykartas." });
   }
 });
 
