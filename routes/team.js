@@ -699,6 +699,169 @@ router.get("/list", async (req, res) => {
   }
 });
 
+const accommodationLabel = (value) => {
+  if (!value || typeof value !== "object") return "";
+  return String(value.name || "").trim();
+};
+
+const memberHasName = (value) => String(value || "").trim().length > 0;
+
+const matchesAny = (value, selected) => {
+  if (!selected.length) return true;
+  const current = String(value || "").trim().toLowerCase();
+  return selected.some((item) => item.toLowerCase() === current);
+};
+
+const otherMemberMatchesSearch = (row, q) => {
+  if (!q) return true;
+  const haystack = [
+    row.name,
+    row.mobile,
+    row.role,
+    row.teamName,
+    row.region,
+    row.council,
+    row.sportName,
+    row.gender,
+    row.tShirtSize,
+    row.accommodation,
+  ]
+    .map((item) => String(item || "").toLowerCase())
+    .join(" ");
+  return haystack.includes(q);
+};
+
+const pushOtherMember = (rows, member) => {
+  const name = String(member.name || "").trim();
+  if (!name) return;
+  rows.push({
+    ...member,
+    name,
+    mobile: String(member.mobile || "").trim(),
+    gender: String(member.gender || "").trim().toLowerCase(),
+    tShirtSize: String(member.tShirtSize || "").trim().toUpperCase(),
+  });
+};
+
+const flattenOtherMembers = (team) => {
+  const teamId = String(team._id || team.id || "");
+  const base = {
+    teamId,
+    teamName: String(team.teamName || "").trim(),
+    region: String(team.region || "").trim(),
+    council: String(team.council || "").trim(),
+    sportName: String(team.sport?.sportName || "").trim(),
+  };
+  const rows = [];
+  pushOtherMember(rows, {
+    id: `${teamId}-manager`,
+    role: "Manager",
+    roleOrder: 1,
+    name: team.managerName || team.contactPersonName,
+    mobile: team.managerNumber || team.contactPersonNumber,
+    gender: team.managerGender,
+    tShirtSize: team.managerTShirtSize,
+    tShirtQuantity: team.managerTShirtQuantity,
+    accommodation: accommodationLabel(team.managerAccommodation),
+    accommodationNote: team.managerAccommodationNote || "",
+    ...base,
+  });
+  if (memberHasName(team.coachName)) {
+    pushOtherMember(rows, {
+      id: `${teamId}-coach`,
+      role: "Coach",
+      roleOrder: 2,
+      name: team.coachName,
+      mobile: team.coachNumber,
+      gender: team.coachGender,
+      tShirtSize: team.coachTShirtSize || "M",
+      tShirtQuantity: team.coachTShirtQuantity,
+      accommodation: accommodationLabel(team.coachAccommodation),
+      accommodationNote: team.coachAccommodationNote || "",
+      ...base,
+    });
+  }
+  (Array.isArray(team.caretakers) ? team.caretakers : []).forEach(
+    (caretaker, index) => {
+      pushOtherMember(rows, {
+        id: `${teamId}-caretaker-${index}`,
+        role: "Caretaker",
+        roleOrder: 3,
+        name: caretaker?.name,
+        mobile: caretaker?.number,
+        gender: caretaker?.gender,
+        tShirtSize: caretaker?.tShirtSize,
+        tShirtQuantity: caretaker?.tShirtQuantity,
+        accommodation: accommodationLabel(caretaker?.accommodation),
+        accommodationNote: caretaker?.accommodationNote || "",
+        ...base,
+      });
+    },
+  );
+  return rows;
+};
+
+router.get("/other-members", async (req, res) => {
+  if (errorCheck(req, res)) return;
+  if (!isStaff(req.user.role)) {
+    return res.status(403).json({ message: "Admin or manager access required." });
+  }
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const filter = { active: { $ne: false } };
+    const regions = queryList(req.query.region);
+    const councils = queryList(req.query.council);
+    if (regions.length) filter.region = matchAny(regions);
+    if (councils.length) filter.council = matchAny(councils);
+    const teams = await Team.find(filter)
+      .select(
+        "teamName region council sport managerName contactPersonName managerNumber contactPersonNumber managerGender managerTShirtSize managerTShirtQuantity managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachTShirtSize coachTShirtQuantity coachAccommodation coachAccommodationNote caretakers",
+      )
+      .populate({ path: "sport", select: "sportName" })
+      .populate({ path: "managerAccommodation", select: "name" })
+      .populate({ path: "coachAccommodation", select: "name" })
+      .populate({ path: "caretakers.accommodation", select: "name" })
+      .lean();
+    const genders = queryList(req.query.gender);
+    const tShirtSizes = queryList(req.query.tShirtSize).map((item) =>
+      item.toUpperCase(),
+    );
+    const roles = queryList(req.query.role);
+    const q = String(req.query.q || "")
+      .trim()
+      .toLowerCase();
+    const members = teams
+      .flatMap(flattenOtherMembers)
+      .filter(
+        (row) =>
+          matchesAny(row.role, roles) &&
+          matchesAny(row.gender, genders) &&
+          matchesAny(row.tShirtSize, tShirtSizes) &&
+          otherMemberMatchesSearch(row, q),
+      )
+      .sort((a, b) => {
+        const region = String(a.region).localeCompare(String(b.region));
+        if (region) return region;
+        const team = String(a.teamName).localeCompare(String(b.teamName));
+        if (team) return team;
+        if (a.roleOrder !== b.roleOrder) return a.roleOrder - b.roleOrder;
+        return String(a.name).localeCompare(String(b.name));
+      });
+    const total = members.length;
+    const skip = (page - 1) * limit;
+    return res.status(200).json({
+      total,
+      page,
+      totalPages: Math.ceil(total / limit) || 1,
+      data: members.slice(skip, skip + limit),
+    });
+  } catch (error) {
+    console.error("team other members failed", error);
+    return res.status(500).json({ message: "Could not load other members." });
+  }
+});
+
 router.get("/get-all-list", async (req, res) => {
   if (errorCheck(req, res)) return;
   if (!canViewTeams(req.user.role)) {
