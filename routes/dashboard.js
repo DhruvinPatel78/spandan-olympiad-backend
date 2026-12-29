@@ -48,6 +48,7 @@ router.get("/summary", async (req, res) => {
     const travelAccess = canAccessTravel(req.user.role);
     const [
       players,
+      playerOtherRows,
       teams,
       events,
       accommodations,
@@ -61,6 +62,81 @@ router.get("/summary", async (req, res) => {
       paidVisitors,
     ] = await Promise.all([
       staff ? Player.estimatedDocumentCount() : Promise.resolve(null),
+      staff
+        ? Team.aggregate([
+            {
+              $project: {
+                managerCount: {
+                  $cond: [
+                    {
+                      $gt: [
+                        {
+                          $strLenCP: {
+                            $trim: {
+                              input: {
+                                $ifNull: [
+                                  "$managerName",
+                                  { $ifNull: ["$contactPersonName", ""] },
+                                ],
+                              },
+                            },
+                          },
+                        },
+                        0,
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+                coachCount: {
+                  $cond: [
+                    {
+                      $gt: [
+                        {
+                          $strLenCP: {
+                            $trim: { input: { $ifNull: ["$coachName", ""] } },
+                          },
+                        },
+                        0,
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+                caretakerCount: {
+                  $size: {
+                    $filter: {
+                      input: { $ifNull: ["$caretakers", []] },
+                      as: "c",
+                      cond: {
+                        $gt: [
+                          {
+                            $strLenCP: {
+                              $trim: { input: { $ifNull: ["$$c.name", ""] } },
+                            },
+                          },
+                          0,
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                total: {
+                  $sum: {
+                    $add: ["$managerCount", "$coachCount", "$caretakerCount"],
+                  },
+                },
+              },
+            },
+          ])
+        : Promise.resolve(null),
       canViewTeams(req.user.role) ? Team.estimatedDocumentCount() : Promise.resolve(null),
       canViewEvents(req.user.role) ? Event.estimatedDocumentCount() : Promise.resolve(null),
       lodging
@@ -118,9 +194,11 @@ router.get("/summary", async (req, res) => {
           }, {}),
         }
       : null;
+    const playerOthers = staff ? Number(playerOtherRows?.[0]?.total) || 0 : null;
     return res.json({
       data: {
         players,
+        playerOthers,
         teams,
         events,
         accommodations,
