@@ -14,6 +14,12 @@ const {
   canManageAccommodation,
   canViewTeams,
 } = require("../utils/roles");
+const {
+  STAFF_ROLES,
+  normalizeStay,
+  teamNeedsAccommodation,
+  accommodationMatch,
+} = require("../utils/teamStay");
 
 const router = express.Router();
 
@@ -153,6 +159,7 @@ const normalizeCaretakers = (value) => {
         gender: normalizeCaretakerGender(item?.gender),
         tShirtSize,
         tShirtQuantity: tShirtSize ? shirtQuantity(item?.tShirtQuantity) : 1,
+        hasAccommodation: Boolean(item?.hasAccommodation) || Boolean(item?.accommodation),
         accommodation: item?.accommodation || null,
         accommodationNote: String(item?.accommodationNote || "").trim(),
       };
@@ -199,6 +206,8 @@ const carryCaretakerAccommodation = (incoming = [], previous = []) => {
     return saved
       ? {
           ...item,
+          hasAccommodation:
+            Boolean(saved.hasAccommodation) || Boolean(refId(saved.accommodation)),
           accommodation: refId(saved.accommodation),
           accommodationNote: saved.accommodationNote || "",
         }
@@ -206,70 +215,42 @@ const carryCaretakerAccommodation = (incoming = [], previous = []) => {
   });
 };
 
-/** Separate caretaker accommodation only applies while the team needs it and genders differ. */
-const settleCaretakerAccommodation = (caretakers, { teamType, hasAccommodation }) =>
-  (caretakers || []).map((item) => {
-    const keep = hasAccommodation && isCaretakerGenderMismatch(teamType, item.gender);
-    return {
-      ...item,
-      accommodation: keep ? refId(item.accommodation) : null,
-      accommodationNote: keep ? String(item.accommodationNote || "").trim() : "",
-    };
-  });
+/** Keep each caretaker's own stay. Team edits do not assign accommodation. */
+const settleCaretakerAccommodation = (caretakers) =>
+  (caretakers || []).map((item) => ({
+    ...item,
+    ...normalizeStay(item),
+  }));
 
-const STAFF_ROLES = ["manager", "coach"];
-
-/** Same rule as caretakers, for the manager and coach fields on the team itself. */
-const settleStaffAccommodation = (source, { teamType, hasAccommodation }) =>
+/** Keep the manager and coach stays already saved on the team. */
+const settleStaffAccommodation = (source) =>
   Object.fromEntries(
     STAFF_ROLES.flatMap((role) => {
-      const keep =
-        hasAccommodation &&
-        isCaretakerGenderMismatch(
-          teamType,
-          normalizeCaretakerGender(source?.[`${role}Gender`]),
-        );
+      const stay = normalizeStay({
+        hasAccommodation: source?.[`${role}HasAccommodation`],
+        accommodation: source?.[`${role}Accommodation`],
+        accommodationNote: source?.[`${role}AccommodationNote`],
+      });
       return [
-        [`${role}Accommodation`, keep ? refId(source?.[`${role}Accommodation`]) : null],
-        [
-          `${role}AccommodationNote`,
-          keep ? String(source?.[`${role}AccommodationNote`] || "").trim() : "",
-        ],
+        [`${role}HasAccommodation`, stay.hasAccommodation],
+        [`${role}Accommodation`, stay.accommodation],
+        [`${role}AccommodationNote`, stay.accommodationNote],
       ];
     }),
   );
 
-/**
- * Keep player stays only for current team players whose gender differs from the team,
- * one entry per player, and only while the team needs accommodation.
- */
-const settlePlayerAccommodation = async (
-  entries,
-  { teamType, hasAccommodation, playerIds },
-) => {
-  if (!hasAccommodation) return [];
+/** Keep stays for players still on the team, including a need with no location yet. */
+const settlePlayerAccommodation = (entries, playerIds) => {
   const teamPlayerIds = new Set((playerIds || []).map(refId).filter(Boolean));
   const byPlayer = new Map();
   (entries || []).forEach((entry) => {
     const player = refId(entry?.player);
-    const accommodation = refId(entry?.accommodation);
-    if (!player || !accommodation || !teamPlayerIds.has(player)) return;
-    byPlayer.set(player, {
-      player,
-      accommodation,
-      accommodationNote: String(entry?.accommodationNote || "").trim(),
-    });
+    if (!player || !teamPlayerIds.has(player)) return;
+    const stay = normalizeStay(entry);
+    if (!stay.hasAccommodation) return;
+    byPlayer.set(player, { player, ...stay });
   });
-  if (!byPlayer.size) return [];
-  const players = await Player.find({ _id: { $in: [...byPlayer.keys()] } })
-    .select("gender")
-    .lean();
-  const mismatched = new Set(
-    players
-      .filter((player) => isCaretakerGenderMismatch(teamType, player.gender))
-      .map((player) => String(player._id)),
-  );
-  return [...byPlayer.values()].filter((entry) => mismatched.has(entry.player));
+  return [...byPlayer.values()];
 };
 
 const publicCaretakerAccommodation = (value) => {
@@ -333,19 +314,27 @@ const withFreshFileUrls = (team) => {
   data.managerGender = normalizeCaretakerGender(data.managerGender);
   data.coachGender = normalizeCaretakerGender(data.coachGender);
   data.playerAccommodations = (data.playerAccommodations || [])
-    .map((entry) => ({
-      player: refId(entry?.player),
-      accommodation: publicCaretakerAccommodation(entry?.accommodation),
-      accommodationNote: String(entry?.accommodationNote || "").trim(),
-    }))
-    .filter((entry) => entry.player);
+    .map((entry) => {
+      const stay = normalizeStay(entry);
+      return {
+        player: refId(entry?.player),
+        hasAccommodation: stay.hasAccommodation,
+        accommodation: publicCaretakerAccommodation(entry?.accommodation),
+        accommodationNote: stay.accommodationNote,
+      };
+    })
+    .filter((entry) => entry.player && entry.hasAccommodation);
   STAFF_ROLES.forEach((role) => {
+    const stay = normalizeStay({
+      hasAccommodation: data[`${role}HasAccommodation`],
+      accommodation: data[`${role}Accommodation`],
+      accommodationNote: data[`${role}AccommodationNote`],
+    });
+    data[`${role}HasAccommodation`] = stay.hasAccommodation;
     data[`${role}Accommodation`] = publicCaretakerAccommodation(
       data[`${role}Accommodation`],
     );
-    data[`${role}AccommodationNote`] = String(
-      data[`${role}AccommodationNote`] || "",
-    ).trim();
+    data[`${role}AccommodationNote`] = stay.accommodationNote;
     data[`${role}GenderMismatch`] = isCaretakerGenderMismatch(
       data.teamType,
       data[`${role}Gender`],
@@ -358,11 +347,21 @@ const withFreshFileUrls = (team) => {
   data.coachTShirtQuantity = Number.isFinite(Number(data.coachTShirtQuantity))
     ? Math.max(0, Math.floor(Number(data.coachTShirtQuantity)))
     : 1;
-  data.caretakers = normalizeCaretakers(data.caretakers).map((item) => ({
-    ...item,
-    accommodation: publicCaretakerAccommodation(item.accommodation),
-    genderMismatch: isCaretakerGenderMismatch(data.teamType, item.gender),
-  }));
+  data.caretakers = normalizeCaretakers(data.caretakers).map((item) => {
+    const stay = normalizeStay(item);
+    return {
+      ...item,
+      hasAccommodation: stay.hasAccommodation,
+      accommodation: publicCaretakerAccommodation(item.accommodation),
+      accommodationNote: stay.accommodationNote,
+      genderMismatch: isCaretakerGenderMismatch(data.teamType, item.gender),
+    };
+  });
+  data.hasAccommodation = teamNeedsAccommodation(data) || Boolean(data.hasAccommodation);
+  if (!data.hasAccommodation) {
+    data.accommodation = null;
+    data.accommodationNote = "";
+  }
   if (Array.isArray(data.players)) {
     const mapped = data.players.map((player) => {
       if (player && typeof player === "object" && (player.firstName || player._id || player.id)) {
@@ -411,24 +410,16 @@ const TEAM_TYPES = new Set(["male", "female", "mixed"]);
 const toBoolean = (value) => value === true || value === "true";
 
 const pickTeamFields = (body = {}) => {
-  const hasAccommodation = toBoolean(body.hasAccommodation);
   const base = pickBaseTeamFields(body);
-  return {
+  const fields = {
     ...base,
-    caretakers: settleCaretakerAccommodation(base.caretakers, {
-      teamType: base.teamType,
-      hasAccommodation,
-    }),
-    ...settleStaffAccommodation(
-      { ...body, managerGender: base.managerGender, coachGender: base.coachGender },
-      { teamType: base.teamType, hasAccommodation },
-    ),
-    hasAccommodation,
-    accommodation: hasAccommodation ? toObjectId(body.accommodation) : null,
-    accommodationNote: hasAccommodation
-      ? String(body.accommodationNote || "").trim()
-      : "",
+    caretakers: settleCaretakerAccommodation(base.caretakers),
+    ...settleStaffAccommodation(body),
+    accommodation: null,
+    accommodationNote: "",
   };
+  fields.hasAccommodation = teamNeedsAccommodation(fields);
+  return fields;
 };
 
 const pickBaseTeamFields = (body = {}) => ({
@@ -565,14 +556,6 @@ const validateTeam = async (fields) => {
       return "Caretaker t-shirt quantity must be at least 1.";
     }
   }
-  if (fields.hasAccommodation && fields.accommodation) {
-    const accommodation = await Accommodation.findById(
-      fields.accommodation,
-    ).select("active");
-    if (!accommodation || accommodation.active === false) {
-      return "Selected accommodation was not found.";
-    }
-  }
   if (!fields.players.length) {
     return "Add at least one player.";
   }
@@ -651,8 +634,9 @@ router.get("/list", async (req, res) => {
     if (councils.length) filter.council = matchAny(councils);
     if (teamTypes.length) filter.teamType = matchAny(teamTypes);
     if (sportIds.length) filter.sport = { $in: sportIds };
+    const and = [];
     const accommodationId = toObjectId(req.query.accommodation);
-    if (accommodationId) filter.accommodation = accommodationId;
+    if (accommodationId) and.push(accommodationMatch(accommodationId));
     if (req.query.q) {
       const q = escapeRegex(String(req.query.q).trim());
       const matchingSports = await Sport.find({
@@ -660,27 +644,30 @@ router.get("/list", async (req, res) => {
       })
         .select("_id")
         .lean();
-      filter.$or = [
-        { teamName: new RegExp(q, "i") },
-        { teamType: new RegExp(q, "i") },
-        { sponsor: new RegExp(q, "i") },
-        { region: new RegExp(q, "i") },
-        { council: new RegExp(q, "i") },
-        { captain: new RegExp(q, "i") },
-        { viceCaptain: new RegExp(q, "i") },
-        { contactPersonName: new RegExp(q, "i") },
-        { managerName: new RegExp(q, "i") },
-        { contactPersonNumber: new RegExp(q, "i") },
-        { managerNumber: new RegExp(q, "i") },
-        { coachName: new RegExp(q, "i") },
-        { coachNumber: new RegExp(q, "i") },
-        { "caretakers.name": new RegExp(q, "i") },
-        { "caretakers.number": new RegExp(q, "i") },
-        ...(matchingSports.length
-          ? [{ sport: { $in: matchingSports.map((s) => s._id) } }]
-          : []),
-      ];
+      and.push({
+        $or: [
+          { teamName: new RegExp(q, "i") },
+          { teamType: new RegExp(q, "i") },
+          { sponsor: new RegExp(q, "i") },
+          { region: new RegExp(q, "i") },
+          { council: new RegExp(q, "i") },
+          { captain: new RegExp(q, "i") },
+          { viceCaptain: new RegExp(q, "i") },
+          { contactPersonName: new RegExp(q, "i") },
+          { managerName: new RegExp(q, "i") },
+          { contactPersonNumber: new RegExp(q, "i") },
+          { managerNumber: new RegExp(q, "i") },
+          { coachName: new RegExp(q, "i") },
+          { coachNumber: new RegExp(q, "i") },
+          { "caretakers.name": new RegExp(q, "i") },
+          { "caretakers.number": new RegExp(q, "i") },
+          ...(matchingSports.length
+            ? [{ sport: { $in: matchingSports.map((s) => s._id) } }]
+            : []),
+        ],
+      });
     }
+    if (and.length) filter.$and = and;
     // List UI only needs player count; export / detail pass includePlayers=1.
     const includePlayers =
       String(req.query.includePlayers || "") === "1" ||
@@ -813,12 +800,6 @@ router.patch("/update/:id", async (req, res) => {
       sport: Object.prototype.hasOwnProperty.call(req.body, "sport")
         ? req.body.sport
         : row.sport,
-      accommodation: Object.prototype.hasOwnProperty.call(
-        req.body,
-        "accommodation",
-      )
-        ? req.body.accommodation
-        : row.accommodation,
       photo: Object.prototype.hasOwnProperty.call(req.body, "photo")
         ? req.body.photo
         : row.photo,
@@ -831,22 +812,25 @@ router.patch("/update/:id", async (req, res) => {
             row.caretakers,
           )
         : row.caretakers,
+      managerHasAccommodation: row.managerHasAccommodation,
+      managerAccommodation: row.managerAccommodation,
+      managerAccommodationNote: row.managerAccommodationNote,
+      coachHasAccommodation: row.coachHasAccommodation,
+      coachAccommodation: row.coachAccommodation,
+      coachAccommodationNote: row.coachAccommodationNote,
     };
     const fields = pickTeamFields(merged);
+    fields.playerAccommodations = settlePlayerAccommodation(
+      previous.playerAccommodations,
+      fields.players,
+    );
+    fields.hasAccommodation = teamNeedsAccommodation(fields);
     const invalid = await validateTeam(fields);
     if (invalid) {
       return res.status(400).json({ message: invalid });
     }
 
     Object.assign(row, fields);
-    row.playerAccommodations = await settlePlayerAccommodation(
-      previous.playerAccommodations,
-      {
-        teamType: fields.teamType,
-        hasAccommodation: fields.hasAccommodation,
-        playerIds: fields.players,
-      },
-    );
     if (typeof req.body.active === "boolean") {
       row.active = req.body.active;
     }
@@ -882,136 +866,93 @@ router.patch("/accommodation/:id", async (req, res) => {
       return res.status(404).json({ message: "Team not found." });
     }
 
+    const members = Array.isArray(req.body?.members) ? req.body.members : [];
+    if (!members.length) {
+      return res.status(400).json({ message: "Select at least one person." });
+    }
+
     const accommodationId = toObjectId(req.body?.accommodation);
     const note = String(req.body?.accommodationNote || "").trim();
     const hasAccommodation =
       req.body?.hasAccommodation === undefined
         ? Boolean(accommodationId)
         : toBoolean(req.body.hasAccommodation);
+    const stay = normalizeStay({
+      hasAccommodation,
+      accommodation: hasAccommodation ? accommodationId : null,
+      accommodationNote: hasAccommodation ? note : "",
+    });
 
-    const previous = row.toObject();
-    if (!hasAccommodation) {
-      row.hasAccommodation = false;
-      row.accommodation = null;
-      row.accommodationNote = "";
-    } else if (accommodationId) {
-      const accommodation = await Accommodation.findById(accommodationId);
+    if (stay.hasAccommodation && stay.accommodation) {
+      const accommodation = await Accommodation.findById(stay.accommodation);
       if (!accommodation || accommodation.active === false) {
         return res
           .status(400)
           .json({ message: "Selected accommodation was not found." });
       }
-      row.hasAccommodation = true;
-      row.accommodation = accommodationId;
-      row.accommodationNote = note;
-    } else {
-      row.hasAccommodation = true;
-      row.accommodation = null;
-      row.accommodationNote = note;
     }
 
-    const caretakerUpdates = Array.isArray(req.body?.caretakerAccommodations)
-      ? req.body.caretakerAccommodations
-      : null;
-    const staffUpdates =
-      req.body?.staffAccommodations && typeof req.body.staffAccommodations === "object"
-        ? req.body.staffAccommodations
-        : {};
-    const playerUpdates = Array.isArray(req.body?.playerAccommodations)
-      ? req.body.playerAccommodations
-      : null;
-    const requestedIds = [
-      ...new Set(
-        [
-          ...(caretakerUpdates || []),
-          ...(playerUpdates || []),
-          ...STAFF_ROLES.map((role) => staffUpdates[role]).filter(Boolean),
-        ]
-          .map((item) => refId(item?.accommodation))
-          .filter(Boolean),
-      ),
-    ];
-    if (requestedIds.length) {
-      const found = await Accommodation.find({
-        _id: { $in: requestedIds },
-        active: { $ne: false },
-      })
-        .select("_id")
-        .lean();
-      if (found.length !== requestedIds.length) {
-        return res
-          .status(400)
-          .json({ message: "Selected separate accommodation was not found." });
-      }
-    }
-
-    const staff = {
-      managerGender: row.managerGender,
-      coachGender: row.coachGender,
-      managerAccommodation: row.managerAccommodation,
-      managerAccommodationNote: row.managerAccommodationNote,
-      coachAccommodation: row.coachAccommodation,
-      coachAccommodationNote: row.coachAccommodationNote,
-    };
-    STAFF_ROLES.forEach((role) => {
-      const update = staffUpdates[role];
-      if (!update || typeof update !== "object") return;
-      staff[`${role}Accommodation`] = refId(update.accommodation);
-      staff[`${role}AccommodationNote`] = String(update.accommodationNote || "").trim();
-    });
-    Object.assign(
-      row,
-      settleStaffAccommodation(staff, {
-        teamType: row.teamType,
-        hasAccommodation: row.hasAccommodation,
-      }),
-    );
-
+    const previous = row.toObject();
+    const playerIds = new Set((row.players || []).map(refId).filter(Boolean));
     const caretakers = (row.caretakers || []).map((item) =>
       typeof item?.toObject === "function" ? item.toObject() : { ...item },
     );
-    if (caretakerUpdates) {
-      caretakerUpdates.forEach((update) => {
-        const index = Number(update?.index);
-        if (!Number.isInteger(index) || !caretakers[index]) return;
-        caretakers[index].accommodation = refId(update?.accommodation);
-        caretakers[index].accommodationNote = String(
-          update?.accommodationNote || "",
-        ).trim();
-      });
-    }
-    row.caretakers = settleCaretakerAccommodation(caretakers, {
-      teamType: row.teamType,
-      hasAccommodation: row.hasAccommodation,
-    });
-
     const playerEntries = new Map(
       (row.playerAccommodations || []).map((entry) => [
         refId(entry.player),
         {
           player: refId(entry.player),
-          accommodation: refId(entry.accommodation),
-          accommodationNote: entry.accommodationNote || "",
+          ...normalizeStay(entry),
         },
       ]),
     );
-    (playerUpdates || []).forEach((update) => {
-      const player = refId(update?.player);
-      if (!player) return;
-      playerEntries.set(player, {
-        player,
-        accommodation: refId(update?.accommodation),
-        accommodationNote: String(update?.accommodationNote || "").trim(),
-      });
-    });
-    row.playerAccommodations = await settlePlayerAccommodation(
+
+    for (const member of members) {
+      const kind = String(member?.kind || member?.role || "").trim().toLowerCase();
+      if (kind === "manager" || kind === "coach") {
+        const named =
+          kind === "manager"
+            ? String(row.managerName || row.contactPersonName || "").trim()
+            : String(row.coachName || "").trim();
+        if (!named) {
+          return res.status(400).json({ message: `This team has no ${kind}.` });
+        }
+        row[`${kind}HasAccommodation`] = stay.hasAccommodation;
+        row[`${kind}Accommodation`] = stay.accommodation;
+        row[`${kind}AccommodationNote`] = stay.accommodationNote;
+        continue;
+      }
+      if (kind === "caretaker") {
+        const index = Number(member?.index);
+        if (!Number.isInteger(index) || !caretakers[index]) {
+          return res.status(400).json({ message: "Caretaker was not found." });
+        }
+        caretakers[index] = { ...caretakers[index], ...stay };
+        continue;
+      }
+      if (kind === "player") {
+        const player = refId(member?.player || member?.playerId);
+        if (!player || !playerIds.has(player)) {
+          return res.status(400).json({ message: "Player was not found on this team." });
+        }
+        if (stay.hasAccommodation) {
+          playerEntries.set(player, { player, ...stay });
+        } else {
+          playerEntries.delete(player);
+        }
+        continue;
+      }
+      return res.status(400).json({ message: "Select a player, manager, coach, or caretaker." });
+    }
+
+    row.caretakers = settleCaretakerAccommodation(caretakers);
+    row.playerAccommodations = settlePlayerAccommodation(
       [...playerEntries.values()],
-      {
-        teamType: row.teamType,
-        hasAccommodation: row.hasAccommodation,
-        playerIds: row.players,
-      },
+      row.players,
     );
+    row.accommodation = null;
+    row.accommodationNote = "";
+    row.hasAccommodation = teamNeedsAccommodation(row);
     await row.save();
 
     const populated = await populatePlayers(Team.findById(row._id));
@@ -1024,9 +965,9 @@ router.patch("/accommodation/:id", async (req, res) => {
       entity: populated,
     });
     return res.status(200).json({
-      message: !hasAccommodation
+      message: !stay.hasAccommodation
         ? "Accommodation removed."
-        : accommodationId
+        : stay.accommodation
           ? "Accommodation assigned."
           : "Accommodation location and note reset.",
       data: withFreshFileUrls(populated),
