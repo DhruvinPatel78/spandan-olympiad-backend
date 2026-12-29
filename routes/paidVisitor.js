@@ -164,7 +164,7 @@ router.get("/stations", async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("paid visitor stations failed", error);
+    console.error("paid karykarta stations failed", error);
     return res.status(500).json({ message: "Could not load stations." });
   }
 });
@@ -249,8 +249,8 @@ router.get("/list", async (req, res) => {
       data: data.map(toPlainPaidVisitor),
     });
   } catch (error) {
-    console.error("paid visitor list failed", error);
-    return res.status(500).json({ message: "Could not load paid visitors." });
+    console.error("paid karykarta list failed", error);
+    return res.status(500).json({ message: "Could not load paid karykartas." });
   }
 });
 
@@ -276,7 +276,7 @@ router.get("/next-register-id", async (req, res) => {
     const registerId = await getNextManualRegisterId();
     return res.status(200).json({ registerId });
   } catch (error) {
-    console.error("paid visitor next-register-id failed", error);
+    console.error("paid karykarta next-register-id failed", error);
     return res.status(500).json({ message: "Could not allocate register id." });
   }
 });
@@ -302,7 +302,7 @@ router.post("/add", async (req, res) => {
       next: row,
     });
     return res.status(201).json({
-      message: "Paid visitor created.",
+      message: "Paid karykarta created.",
       data: toPlainPaidVisitor(row),
     });
   } catch (error) {
@@ -311,8 +311,8 @@ router.post("/add", async (req, res) => {
         message: "Register Id already exists. Please try again.",
       });
     }
-    console.error("paid visitor add failed", error);
-    return res.status(500).json({ message: "Could not create paid visitor." });
+    console.error("paid karykarta add failed", error);
+    return res.status(500).json({ message: "Could not create paid karykarta." });
   }
 });
 
@@ -324,7 +324,7 @@ router.post("/bulk-import", async (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.visitors) ? req.body.visitors : [];
     if (!incoming.length) {
-      return res.status(400).json({ message: "No paid visitor rows to import." });
+      return res.status(400).json({ message: "No paid karykarta rows to import." });
     }
 
     const seenInFile = new Set();
@@ -378,13 +378,13 @@ router.post("/bulk-import", async (req, res) => {
       data: inserted.map(toPlainPaidVisitor),
     });
   } catch (error) {
-    console.error("paid visitor bulk-import failed", error);
+    console.error("paid karykarta bulk-import failed", error);
     if (error?.code === 11000) {
       return res.status(409).json({
         message: "Some register IDs already exist. Re-try after refreshing.",
       });
     }
-    return res.status(500).json({ message: "Could not import paid visitors." });
+    return res.status(500).json({ message: "Could not import paid karykartas." });
   }
 });
 
@@ -444,7 +444,7 @@ router.patch("/accommodation/bulk", async (req, res) => {
     }
     const rows = await PaidVisitor.find({ _id: { $in: ids } });
     if (!rows.length) {
-      return res.status(404).json({ message: "Paid visitors not found." });
+      return res.status(404).json({ message: "Paid karykartas not found." });
     }
     const updated = [];
     for (const row of rows) {
@@ -465,15 +465,15 @@ router.patch("/accommodation/bulk", async (req, res) => {
     const plural = updated.length === 1 ? "" : "s";
     return res.status(200).json({
       message: !request.hasAccommodation
-        ? `Accommodation removed from ${updated.length} paid visitor${plural}.`
+        ? `Accommodation removed from ${updated.length} paid karykarta${plural}.`
         : request.accommodationId
-          ? `Accommodation assigned to ${updated.length} paid visitor${plural}.`
-          : `Accommodation location and note reset for ${updated.length} paid visitor${plural}.`,
+          ? `Accommodation assigned to ${updated.length} paid karykarta${plural}.`
+          : `Accommodation location and note reset for ${updated.length} paid karykarta${plural}.`,
       data: updated,
       updatedCount: updated.length,
     });
   } catch (error) {
-    console.error("paid visitor bulk accommodation failed", error);
+    console.error("paid karykarta bulk accommodation failed", error);
     return res.status(500).json({ message: "Could not update accommodation." });
   }
 });
@@ -483,7 +483,7 @@ router.patch("/accommodation/:id", async (req, res) => {
   try {
     const row = await PaidVisitor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Paid visitor not found." });
+      return res.status(404).json({ message: "Paid karykarta not found." });
     }
     const request = readAccommodationRequest(req.body);
     if (
@@ -515,7 +515,7 @@ router.patch("/accommodation/:id", async (req, res) => {
       data: toPlainPaidVisitor(populated),
     });
   } catch (error) {
-    console.error("paid visitor accommodation failed", error);
+    console.error("paid karykarta accommodation failed", error);
     return res.status(500).json({ message: "Could not update accommodation." });
   }
 });
@@ -528,7 +528,7 @@ router.patch("/update/:id", async (req, res) => {
   try {
     const row = await PaidVisitor.findById(req.params.id);
     if (!row) {
-      return res.status(404).json({ message: "Paid visitor not found." });
+      return res.status(404).json({ message: "Paid karykarta not found." });
     }
     const previous = row.toObject();
     const body = req.body || {};
@@ -564,15 +564,15 @@ router.patch("/update/:id", async (req, res) => {
       entity: populated,
     });
     return res.status(200).json({
-      message: "Paid visitor updated.",
+      message: "Paid karykarta updated.",
       data: toPlainPaidVisitor(populated),
     });
   } catch (error) {
     if (error?.code === 11000) {
       return res.status(409).json({ message: "Register Id already exists." });
     }
-    console.error("paid visitor update failed", error);
-    return res.status(500).json({ message: "Could not update paid visitor." });
+    console.error("paid karykarta update failed", error);
+    return res.status(500).json({ message: "Could not update paid karykarta." });
   }
 });
 
@@ -590,12 +590,12 @@ router.delete("/delete", async (req, res) => {
     const result = await PaidVisitor.deleteMany({ _id: { $in: ids } });
     await recordActivityMany(req, "delete", "paidVisitor", rows);
     return res.status(200).json({
-      message: "Paid visitors deleted.",
+      message: "Paid karykartas deleted.",
       deletedCount: result.deletedCount,
     });
   } catch (error) {
-    console.error("paid visitor delete failed", error);
-    return res.status(500).json({ message: "Could not delete paid visitors." });
+    console.error("paid karykarta delete failed", error);
+    return res.status(500).json({ message: "Could not delete paid karykartas." });
   }
 });
 
