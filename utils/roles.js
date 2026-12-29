@@ -53,8 +53,12 @@ const isSports = (role) => normalizeRole(role) === ROLE.SPORTS;
 const canManageAccommodation = (role) =>
   ACCOMMODATION_ACCESS_ROLES.includes(normalizeRole(role));
 
-/** Teams are read-only for Sports users. */
-const canViewTeams = (role) => canManageAccommodation(role) || isSports(role);
+const canViewAccommodations = (role) =>
+  canManageAccommodation(role) || isTravel(role);
+
+/** Teams are read-only for Sports and Travel users. */
+const canViewTeams = (role) =>
+  canManageAccommodation(role) || isSports(role) || isTravel(role);
 
 const canViewEvents = (role) => isStaff(role) || isSports(role);
 
@@ -99,6 +103,7 @@ module.exports = {
   isTravel,
   isSports,
   canManageAccommodation,
+  canViewAccommodations,
   canViewTeams,
   canViewEvents,
   canManageEvents,

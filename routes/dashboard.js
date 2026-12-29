@@ -17,6 +17,7 @@ const {
   isSamaj,
   isTravel,
   canManageAccommodation,
+  canViewAccommodations,
   canAccessTravel,
   canAccessVisitors,
   canAccessDashboard,
@@ -41,7 +42,7 @@ router.get("/summary", async (req, res) => {
   try {
     const admin = isAdmin(req.user.role);
     const staff = isStaff(req.user.role);
-    const lodging = canManageAccommodation(req.user.role);
+    const lodging = canViewAccommodations(req.user.role);
     const samajOnly = isSamaj(req.user.role);
     const travelOnly = isTravel(req.user.role);
     const visitorAccess = canAccessVisitors(req.user.role);
