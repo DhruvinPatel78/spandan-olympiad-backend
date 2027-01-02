@@ -159,6 +159,16 @@ const matchesSearch = (row, q) => {
   );
 };
 
+const matchesIdentitySearch = (row, q) => {
+  if (!q) return false;
+  if (lower(row.name).includes(q) || lower(row.familyId).includes(q)) return true;
+  const queryDigits = digitsOnly(q);
+  if (queryDigits.length < 3) return false;
+  return [row.familyId, row.mobile].some((value) =>
+    digitsOnly(value).includes(queryDigits),
+  );
+};
+
 const teamStayMap = (team) => {
   const players = new Map(
     (Array.isArray(team?.players) ? team.players : [])
@@ -213,6 +223,8 @@ const buildTeamRows = (teams = []) => {
         memberType: person.kind,
         type: rowTypeLabel(person.kind),
         typeOrder: TYPE_ORDER[person.kind] || 9,
+        teamId,
+        teamName: text(team.teamName),
         hasAccommodation: Boolean(person.hasAccommodation),
         accommodation: withNote(
           stayDetails(staySource?.accommodation || person.accommodation),
@@ -418,6 +430,49 @@ const listPublicPeopleByKind = async (kind, query = {}) => {
   };
 };
 
+const loadPublicHubPeople = async () => {
+  const [teams, visitors, karykartas] = await Promise.all([
+    Team.find({ active: { $ne: false } })
+      .select(
+        "teamName region players managerName contactPersonName managerNumber contactPersonNumber managerGender managerHasAccommodation managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachHasAccommodation coachAccommodation coachAccommodationNote caretakers playerAccommodations",
+      )
+      .populate({
+        path: "players",
+        select: "firstName middleName lastName gender region familyId yskNo mobile active",
+        match: { active: { $ne: false } },
+      })
+      .populate({ path: "managerAccommodation", select: STAY_POPULATE })
+      .populate({ path: "coachAccommodation", select: STAY_POPULATE })
+      .populate({ path: "caretakers.accommodation", select: STAY_POPULATE })
+      .populate({
+        path: "playerAccommodations.accommodation",
+        select: STAY_POPULATE,
+      })
+      .lean(),
+    loadPublicVisitorRows("visitor"),
+    loadPublicVisitorRows("karykarta"),
+  ]);
+  const { rows: teamRows } = buildTeamRows(teams);
+  return [...teamRows, ...visitors, ...karykartas];
+};
+
+const searchPublicAccommodationPeople = async (query = {}) => {
+  const q = lower(query.q);
+  if (!q) {
+    return { total: 0, page: 1, totalPages: 1, data: [] };
+  }
+  const rows = sortRows(
+    (await loadPublicHubPeople()).filter((row) => matchesIdentitySearch(row, q)),
+  );
+  const paged = paginateRows(rows, query);
+  return {
+    ...paged,
+    data: paged.data.map(
+      ({ typeOrder, mobile, yskNo, orgType, ...row }) => row,
+    ),
+  };
+};
+
 const fileUrl = (file) => {
   const awsId = text(file?.awsId);
   if (awsId) return resolveFileUrl(awsId) || text(file?.url);
@@ -618,6 +673,7 @@ module.exports = {
   listPublicAccommodations,
   listPublicAccommodationLocations,
   listPublicPeopleByKind,
+  searchPublicAccommodationPeople,
   listPublicAccommodationTeams,
   getPublicAccommodationTeam,
   getPublicAccommodationSummary,

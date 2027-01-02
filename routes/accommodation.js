@@ -23,6 +23,7 @@ const {
   listPublicAccommodations,
   listPublicAccommodationLocations,
   listPublicPeopleByKind,
+  searchPublicAccommodationPeople,
   listPublicAccommodationTeams,
   getPublicAccommodationTeam,
   getPublicAccommodationSummary,
@@ -153,6 +154,16 @@ router.get("/public/locations", async (_req, res) => {
     return res
       .status(500)
       .json({ message: "Could not load accommodation locations." });
+  }
+});
+
+router.get("/public/search", async (req, res) => {
+  try {
+    const result = await searchPublicAccommodationPeople(req.query);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("public accommodation search failed", error);
+    return res.status(500).json({ message: "Could not search accommodations." });
   }
 });
 
