@@ -743,6 +743,56 @@ const pushOtherMember = (rows, member) => {
   });
 };
 
+const playerNameMatches = (player, name) => {
+  const target = String(name || "")
+    .trim()
+    .toLowerCase();
+  if (!target || !player || typeof player !== "object") return false;
+  const display = playerDisplayName(player).toLowerCase();
+  const legacy = `${player.firstName || ""} ${player.lastName || ""}`
+    .trim()
+    .toLowerCase();
+  return display === target || legacy === target;
+};
+
+const findTeamPlayerByName = (team, name) =>
+  (Array.isArray(team?.players) ? team.players : []).find(
+    (player) => player && player.active !== false && playerNameMatches(player, name),
+  ) || null;
+
+const playerStay = (team, playerId) => {
+  const entry = (Array.isArray(team?.playerAccommodations)
+    ? team.playerAccommodations
+    : []
+  ).find(
+    (item) =>
+      String(item?.player?._id || item?.player || "") === String(playerId || ""),
+  );
+  return {
+    accommodation: accommodationLabel(entry?.accommodation),
+    accommodationNote: String(entry?.accommodationNote || "").trim(),
+  };
+};
+
+const pushLeaderMember = (rows, team, base, role, roleOrder, name) => {
+  if (!memberHasName(name)) return;
+  const player = findTeamPlayerByName(team, name);
+  const stay = player ? playerStay(team, player._id || player.id) : {};
+  pushOtherMember(rows, {
+    id: `${base.teamId}-${role.toLowerCase().replace(/\s+/g, "-")}`,
+    role,
+    roleOrder,
+    name: player ? playerDisplayName(player) : name,
+    mobile: player?.mobile,
+    gender: player?.gender,
+    tShirtSize: player?.tShirtSize,
+    tShirtQuantity: player?.tShirtQuantity,
+    accommodation: stay.accommodation || "",
+    accommodationNote: stay.accommodationNote || "",
+    ...base,
+  });
+};
+
 const flattenOtherMembers = (team) => {
   const teamId = String(team._id || team.id || "");
   const base = {
@@ -753,10 +803,12 @@ const flattenOtherMembers = (team) => {
     sportName: String(team.sport?.sportName || "").trim(),
   };
   const rows = [];
+  pushLeaderMember(rows, team, base, "Captain", 1, team.captain);
+  pushLeaderMember(rows, team, base, "Vice Captain", 2, team.viceCaptain);
   pushOtherMember(rows, {
     id: `${teamId}-manager`,
     role: "Manager",
-    roleOrder: 1,
+    roleOrder: 3,
     name: team.managerName || team.contactPersonName,
     mobile: team.managerNumber || team.contactPersonNumber,
     gender: team.managerGender,
@@ -770,7 +822,7 @@ const flattenOtherMembers = (team) => {
     pushOtherMember(rows, {
       id: `${teamId}-coach`,
       role: "Coach",
-      roleOrder: 2,
+      roleOrder: 4,
       name: team.coachName,
       mobile: team.coachNumber,
       gender: team.coachGender,
@@ -786,7 +838,7 @@ const flattenOtherMembers = (team) => {
       pushOtherMember(rows, {
         id: `${teamId}-caretaker-${index}`,
         role: "Caretaker",
-        roleOrder: 3,
+        roleOrder: 5,
         name: caretaker?.name,
         mobile: caretaker?.number,
         gender: caretaker?.gender,
@@ -816,9 +868,15 @@ router.get("/other-members", async (req, res) => {
     if (councils.length) filter.council = matchAny(councils);
     const teams = await Team.find(filter)
       .select(
-        "teamName region council sport managerName contactPersonName managerNumber contactPersonNumber managerGender managerTShirtSize managerTShirtQuantity managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachTShirtSize coachTShirtQuantity coachAccommodation coachAccommodationNote caretakers",
+        "teamName region council sport captain viceCaptain players playerAccommodations managerName contactPersonName managerNumber contactPersonNumber managerGender managerTShirtSize managerTShirtQuantity managerAccommodation managerAccommodationNote coachName coachNumber coachGender coachTShirtSize coachTShirtQuantity coachAccommodation coachAccommodationNote caretakers",
       )
       .populate({ path: "sport", select: "sportName" })
+      .populate({
+        path: "players",
+        select: "firstName middleName lastName mobile gender tShirtSize tShirtQuantity yskNo active",
+        match: { active: { $ne: false } },
+      })
+      .populate({ path: "playerAccommodations.accommodation", select: "name" })
       .populate({ path: "managerAccommodation", select: "name" })
       .populate({ path: "coachAccommodation", select: "name" })
       .populate({ path: "caretakers.accommodation", select: "name" })
