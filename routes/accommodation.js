@@ -22,6 +22,10 @@ const {
 const {
   listPublicAccommodations,
   listPublicAccommodationLocations,
+  listPublicPeopleByKind,
+  listPublicAccommodationTeams,
+  getPublicAccommodationTeam,
+  getPublicAccommodationSummary,
 } = require("../utils/publicAccommodation");
 
 const countsByAccommodation = async (Model, ids = [], match = {}) => {
@@ -149,6 +153,59 @@ router.get("/public/locations", async (_req, res) => {
     return res
       .status(500)
       .json({ message: "Could not load accommodation locations." });
+  }
+});
+
+router.get("/public/summary", async (_req, res) => {
+  try {
+    const data = await getPublicAccommodationSummary();
+    return res.status(200).json({ data });
+  } catch (error) {
+    console.error("public accommodation summary failed", error);
+    return res.status(500).json({ message: "Could not load accommodations." });
+  }
+});
+
+router.get("/public/visitors", async (req, res) => {
+  try {
+    const result = await listPublicPeopleByKind("visitor", req.query);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("public accommodation visitors failed", error);
+    return res.status(500).json({ message: "Could not load accommodations." });
+  }
+});
+
+router.get("/public/karykartas", async (req, res) => {
+  try {
+    const result = await listPublicPeopleByKind("karykarta", req.query);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("public accommodation karykartas failed", error);
+    return res.status(500).json({ message: "Could not load accommodations." });
+  }
+});
+
+router.get("/public/teams", async (req, res) => {
+  try {
+    const result = await listPublicAccommodationTeams(req.query);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("public accommodation teams failed", error);
+    return res.status(500).json({ message: "Could not load teams." });
+  }
+});
+
+router.get("/public/teams/:id", async (req, res) => {
+  try {
+    const data = await getPublicAccommodationTeam(req.params.id);
+    if (!data) {
+      return res.status(404).json({ message: "Team not found." });
+    }
+    return res.status(200).json({ data });
+  } catch (error) {
+    console.error("public accommodation team detail failed", error);
+    return res.status(500).json({ message: "Could not load team." });
   }
 });
 

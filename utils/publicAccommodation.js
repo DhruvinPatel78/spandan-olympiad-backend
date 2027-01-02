@@ -5,6 +5,7 @@ const Visitor = require("../models/visitor");
 const PaidVisitor = require("../models/paidVisitor");
 const Accommodation = require("../models/accommodation");
 const { listTeamPeople, refId } = require("./teamStay");
+const { resolveFileUrl } = require("./r2");
 
 const REGION_LABELS = {
   CENTRAL: "CENTRAL - Yuvasangh",
@@ -264,6 +265,7 @@ const buildVisitorRows = (visitors = [], kind) =>
         gender: "",
         region: text(visitor.regionName),
         memberType: kind,
+        orgType: text(visitor.memberType).toUpperCase(),
         type: rowTypeLabel(kind, visitor.membersDesignation),
         typeOrder: TYPE_ORDER[kind],
         hasAccommodation: stay.hasAccommodation,
@@ -333,7 +335,7 @@ const loadPublicAccommodationRows = async () => {
       .select("firstName middleName lastName gender region familyId yskNo mobile")
       .lean(),
     Visitor.find()
-      .select("memberName familyId mobileNo regionName membersDesignation hasAccommodation accommodation accommodationNote")
+      .select("memberName familyId mobileNo regionName memberType membersDesignation hasAccommodation accommodation accommodationNote")
       .populate({ path: "accommodation", select: STAY_POPULATE })
       .lean(),
     PaidVisitor.find()
@@ -363,8 +365,240 @@ const listPublicAccommodations = async (query = {}) => {
     totalPages: Math.ceil(total / limit) || 1,
     data: rows
       .slice(skip, skip + limit)
-      .map(({ typeOrder, mobile, yskNo, ...row }) => row),
+      .map(({ typeOrder, mobile, yskNo, orgType, ...row }) => row),
   };
+};
+
+const paginateRows = (rows, query = {}) => {
+  const page = Math.max(1, Number(query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
+  const total = rows.length;
+  const skip = (page - 1) * limit;
+  return {
+    total,
+    page,
+    totalPages: Math.ceil(total / limit) || 1,
+    data: rows.slice(skip, skip + limit),
+  };
+};
+
+const isYuvasangh = (value) => text(value).toUpperCase() === "YUVASANGH";
+
+const loadPublicVisitorRows = async (kind) => {
+  if (kind === "visitor") {
+    const paidVisitors = await PaidVisitor.find()
+      .select(
+        "memberName familyId mobileNo regionName hasAccommodation accommodation accommodationNote",
+      )
+      .populate({ path: "accommodation", select: STAY_POPULATE })
+      .lean();
+    return buildVisitorRows(paidVisitors, "visitor");
+  }
+
+  const visitors = await Visitor.find({ memberType: /^YUVASANGH$/i })
+    .select(
+      "memberName familyId mobileNo regionName memberType membersDesignation hasAccommodation accommodation accommodationNote",
+    )
+    .populate({ path: "accommodation", select: STAY_POPULATE })
+    .lean();
+  return buildVisitorRows(
+    visitors.filter((visitor) => isYuvasangh(visitor.memberType)),
+    "karykarta",
+  );
+};
+
+const listPublicPeopleByKind = async (kind, query = {}) => {
+  const rows = sortRows(
+    filterRows(await loadPublicVisitorRows(kind), { ...query, type: kind }),
+  );
+  const paged = paginateRows(rows, query);
+  return {
+    ...paged,
+    data: paged.data.map(({ typeOrder, mobile, yskNo, orgType, ...row }) => row),
+  };
+};
+
+const fileUrl = (file) => {
+  const awsId = text(file?.awsId);
+  if (awsId) return resolveFileUrl(awsId) || text(file?.url);
+  return text(file?.url);
+};
+
+const teamPhotoUrl = (team) => fileUrl(team?.photo) || fileUrl(team?.photoHd);
+
+const playerPhotoUrl = (player) => fileUrl(player?.photo) || fileUrl(player?.photoHd);
+
+const teamMemberSearchValues = (team) => {
+  const values = [team.teamName, team.region];
+  const playersById = teamStayMap(team);
+  listTeamPeople(team, playersById).forEach((person) => {
+    const player = person.playerId ? playersById.get(person.playerId) : null;
+    values.push(
+      person.kind === "player" ? playerFullName(player) || person.name : person.name,
+      person.number,
+      player?.familyId,
+      player?.yskNo,
+      player?.mobile,
+    );
+  });
+  return values;
+};
+
+const matchesTeamSearch = (team, q) => {
+  if (!q) return true;
+  const values = teamMemberSearchValues(team);
+  const haystack = values.map(lower).join(" ");
+  if (haystack.includes(q)) return true;
+  const queryDigits = digitsOnly(q);
+  if (queryDigits.length < 3) return false;
+  return values.some((value) => digitsOnly(value).includes(queryDigits));
+};
+
+const namedCaretakerCount = (team) =>
+  (Array.isArray(team?.caretakers) ? team.caretakers : []).filter((caretaker) =>
+    text(caretaker?.name),
+  ).length;
+
+const teamMemberCount = (team) => {
+  const players = (Array.isArray(team?.players) ? team.players : []).filter(
+    (player) => player && player.active !== false,
+  ).length;
+  const manager = text(team?.managerName || team?.contactPersonName) ? 1 : 0;
+  const coach = text(team?.coachName) ? 1 : 0;
+  return players + manager + coach + namedCaretakerCount(team);
+};
+
+const loadPublicTeams = async () =>
+  Team.find({ active: { $ne: false } })
+    .select(
+      "teamName region photo photoHd players managerName contactPersonName managerNumber contactPersonNumber coachName coachNumber caretakers",
+    )
+    .populate({
+      path: "players",
+      select: "firstName middleName lastName familyId yskNo mobile active",
+      match: { active: { $ne: false } },
+    })
+    .lean();
+
+const sortTeams = (teams) =>
+  [...teams].sort((a, b) => {
+    const region = String(a.region || "").localeCompare(String(b.region || ""));
+    if (region) return region;
+    return String(a.teamName || "").localeCompare(String(b.teamName || ""), undefined, {
+      sensitivity: "base",
+    });
+  });
+
+const listPublicAccommodationTeams = async (query = {}) => {
+  const regions = regionAliases(queryList(query.region));
+  const q = lower(query.q);
+  const teams = sortTeams(
+    (await loadPublicTeams()).filter((team) => {
+      if (!regionMatches(team.region, regions)) return false;
+      return matchesTeamSearch(team, q);
+    }),
+  ).map((team) => ({
+    id: String(team._id),
+    teamName: text(team.teamName) || "Team",
+    region: text(team.region),
+    logo: teamPhotoUrl(team),
+    memberCount: teamMemberCount(team),
+  }));
+  return paginateRows(teams, query);
+};
+
+const stayForPerson = (person, team, playersById) => {
+  const staySource =
+    person.kind === "player"
+      ? (team.playerAccommodations || []).find(
+          (entry) => refId(entry?.player) === person.playerId,
+        )
+      : person.kind === "caretaker"
+        ? (team.caretakers || [])[person.index]
+        : person.kind === "manager"
+          ? { accommodation: team.managerAccommodation }
+          : { accommodation: team.coachAccommodation };
+  return {
+    hasAccommodation: Boolean(person.hasAccommodation),
+    accommodation: withNote(
+      stayDetails(staySource?.accommodation || person.accommodation),
+      person.accommodationNote,
+    ),
+  };
+};
+
+const getPublicAccommodationTeam = async (teamId) => {
+  if (!mongoose.Types.ObjectId.isValid(teamId)) return null;
+  const team = await Team.findOne({ _id: teamId, active: { $ne: false } })
+    .select(
+      "teamName region photo photoHd players managerName contactPersonName managerHasAccommodation managerAccommodation managerAccommodationNote coachName coachHasAccommodation coachAccommodation coachAccommodationNote caretakers playerAccommodations",
+    )
+    .populate({
+      path: "players",
+      select: "firstName middleName lastName familyId region photo photoHd active",
+      match: { active: { $ne: false } },
+    })
+    .populate({ path: "managerAccommodation", select: STAY_POPULATE })
+    .populate({ path: "coachAccommodation", select: STAY_POPULATE })
+    .populate({ path: "caretakers.accommodation", select: STAY_POPULATE })
+    .populate({
+      path: "playerAccommodations.accommodation",
+      select: STAY_POPULATE,
+    })
+    .lean();
+  if (!team) return null;
+
+  const playersById = teamStayMap(team);
+  const members = listTeamPeople(team, playersById)
+    .map((person) => {
+      const player = person.playerId ? playersById.get(person.playerId) : null;
+      if (person.kind === "player" && (!player || player.active === false)) {
+        return null;
+      }
+      const name =
+        person.kind === "player"
+          ? playerFullName(player) || person.name
+          : person.name;
+      if (!text(name)) return null;
+      const stay = stayForPerson(person, team, playersById);
+      return {
+        id: `${String(team._id)}:${person.kind}${
+          person.kind === "player"
+            ? `:${person.playerId}`
+            : person.kind === "caretaker"
+              ? `:${person.index}`
+              : ""
+        }`,
+        kind: person.kind,
+        name,
+        region: text(player?.region || team.region),
+        familyId: person.kind === "player" ? text(player?.familyId) : "",
+        photo: person.kind === "player" ? playerPhotoUrl(player) : "",
+        hasAccommodation: stay.hasAccommodation,
+        accommodation: stay.accommodation,
+      };
+    })
+    .filter(Boolean);
+
+  return {
+    id: String(team._id),
+    teamName: text(team.teamName) || "Team",
+    region: text(team.region),
+    logo: teamPhotoUrl(team),
+    members,
+  };
+};
+
+const getPublicAccommodationSummary = async () => {
+  const [teams, visitors, karykartas] = await Promise.all([
+    Team.countDocuments({ active: { $ne: false } }),
+    PaidVisitor.countDocuments({ memberName: { $gt: "" } }),
+    Visitor.countDocuments({
+      memberType: /^YUVASANGH$/i,
+      memberName: { $gt: "" },
+    }),
+  ]);
+  return { teams, visitors, karykartas };
 };
 
 const listPublicAccommodationLocations = async () => {
@@ -383,4 +617,8 @@ const listPublicAccommodationLocations = async () => {
 module.exports = {
   listPublicAccommodations,
   listPublicAccommodationLocations,
+  listPublicPeopleByKind,
+  listPublicAccommodationTeams,
+  getPublicAccommodationTeam,
+  getPublicAccommodationSummary,
 };
