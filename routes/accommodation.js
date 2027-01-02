@@ -19,6 +19,10 @@ const {
   canViewAccommodations,
   canAccessVisitors,
 } = require("../utils/roles");
+const {
+  listPublicAccommodations,
+  listPublicAccommodationLocations,
+} = require("../utils/publicAccommodation");
 
 const countsByAccommodation = async (Model, ids = [], match = {}) => {
   if (!ids.length) return new Map();
@@ -125,6 +129,28 @@ const validateFields = (fields) => {
   }
   return null;
 };
+
+router.get("/public/people", async (req, res) => {
+  try {
+    const result = await listPublicAccommodations(req.query);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("public accommodation people failed", error);
+    return res.status(500).json({ message: "Could not load accommodations." });
+  }
+});
+
+router.get("/public/locations", async (_req, res) => {
+  try {
+    const data = await listPublicAccommodationLocations();
+    return res.status(200).json({ data });
+  } catch (error) {
+    console.error("public accommodation locations failed", error);
+    return res
+      .status(500)
+      .json({ message: "Could not load accommodation locations." });
+  }
+});
 
 router.use(verifyToken());
 
